@@ -17,6 +17,7 @@
 <p>
   <sub>
     <a href="#overview">Overview</a> &middot;
+    <a href="#screenshots">Screenshots</a> &middot;
     <a href="#highlights">Highlights</a> &middot;
     <a href="#vehicle-pack">Vehicle Pack</a> &middot;
     <a href="#stage-sectors">Stage Sectors</a> &middot;
@@ -35,6 +36,17 @@
 **Mini Racing** is a real-time interactive 3D WebGL showcase — not a playable driving game.
 
 Seven autonomous AI vehicles continuously drift and race through a handcrafted 6-sector countryside loop while you observe the scene with broadcast-style cameras, dynamic weather moods, optional procedural audio, and a click-to-jump minimap. The entire project runs natively in the browser from 27 modular Vanilla JS files with zero build tools and maintains a **60fps** frame budget.
+
+---
+
+## Screenshots
+
+| | |
+| :---: | :---: |
+| <img src="assets/screenshots/01_village_overview.jpg" alt="Village Overview" width="100%" /><br /><sub>Village &amp; Farmland Overview</sub> | <img src="assets/screenshots/02_summit_tunnel.jpg" alt="Summit Tunnel" width="100%" /><br /><sub>Summit Tunnel &amp; Sakura Approach</sub> |
+| <img src="assets/screenshots/03_pack_cornering.jpg" alt="Pack Cornering" width="100%" /><br /><sub>Gravel-to-Tarmac Pack Transition</sub> | <img src="assets/screenshots/04_tarmac_battle.jpg" alt="Tarmac Battle" width="100%" /><br /><sub>7-Vehicle Tarmac Pack</sub> |
+| <img src="assets/screenshots/05_gravel_drift.jpg" alt="Gravel Drift" width="100%" /><br /><sub>Gravel Sector Drift &amp; Diesel Stack</sub> | <img src="assets/screenshots/06_hairpin_transition.jpg" alt="Hairpin Transition" width="100%" /><br /><sub>Mountain Hairpin &amp; Retaining Walls</sub> |
+| <img src="assets/screenshots/07_countryside_stage.jpg" alt="Countryside Stage" width="100%" /><br /><sub>Countryside Intersection &amp; Pasture</sub> | <img src="assets/screenshots/08_street_chase.jpg" alt="Street Chase" width="100%" /><br /><sub>Overhead Signal &amp; Street Chase</sub> |
 
 ---
 
@@ -139,6 +151,7 @@ mini-racing/
 │   └── rc_drift_diorama.html           # Standalone single-file bundle (19 GLBs inlined)
 ├── assets/
 │   ├── brc.png                         # Hero banner image
+│   ├── screenshots/                    # In-demo screenshots
 │   └── models/                         # 19 Blender 3.4.1 .glb 3D assets
 ├── css/
 │   ├── tokens.css                      # Design tokens
