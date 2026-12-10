@@ -1,0 +1,31 @@
+/* Design Tokens — Shared across all HUD & UI components (max 2px radius) */
+:root {
+  --bg-app: #0D1015;
+  --bg-panel: rgba(12, 15, 19, 0.72);
+  --bg-panel-solid: #0D1015;
+  --bg-row: rgba(255, 255, 255, 0.03);
+  --bg-hover: rgba(255, 255, 255, 0.10);
+
+  --border-subtle: rgba(255, 255, 255, 0.12);
+  --border-faint: rgba(255, 255, 255, 0.08);
+
+  --text-main: #F2F0EC;
+  --text-muted: rgba(244, 241, 234, 0.65);
+  --text-dim: rgba(244, 241, 234, 0.54);
+
+  --accent-gold: #E8AE68;
+  --accent-gold-ink: #14120E;
+  --accent-cyan: #58C6FF;
+  --accent-cyan-soft: rgba(72, 185, 255, 0.14);
+  --accent-hot: #FF8838;
+
+  --radius-sm: 1px;
+  --radius-md: 2px;
+
+  --font-sans: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+  --z-stage: 1;
+  --z-hint: 15;
+  --z-hud: 20;
+  --z-topbar: 30;
+  --z-restore: 40;
+}

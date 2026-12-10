@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Racing — 3D Drift Diorama</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/hud.css" />
+</head>
+<body>
+  <header class="top-panel-bar" id="top-panel-bar">
+    <div class="top-left-strip">
+      <div class="title-main">MINI RACING</div>
+      <div class="telemetry-row">
+        <div class="drift-badge">
+          <span class="drift-dot" id="drift-dot"></span>
+          <span id="drift-readout">GRIP · 94 km/h</span>
+        </div>
+        <div class="sector-pill" id="sector-pill">S1 VILLAGE</div>
+      </div>
+    </div>
+
+    <div class="control-dock" id="control-dock" role="toolbar" aria-label="Stage Controls">
+      <div class="dock-group" id="view-group">
+        <button class="dock-btn active" data-view="follow" type="button">FOLLOW</button>
+        <button class="dock-btn" data-view="bumper" type="button">ACTION</button>
+        <button class="dock-btn" data-view="heli" type="button">HELI</button>
+        <button class="dock-btn" data-view="drone" type="button">DRONE</button>
+        <button class="dock-btn" data-view="free" type="button">FREE</button>
+      </div>
+      <div class="dock-divider"></div>
+      <div class="dock-group">
+        <button class="dock-btn" id="btn-play" type="button">PAUSE</button>
+        <button class="dock-btn" id="btn-focus" type="button">CAM: PACK</button>
+        <button class="dock-btn" id="btn-speed" type="button">1.0x</button>
+        <button class="dock-btn" id="btn-mood" type="button">DAYLIGHT</button>
+        <button class="dock-btn" id="btn-fx" type="button">FX: FAST</button>
+        <button class="dock-btn" id="btn-audio" type="button">SFX OFF</button>
+      </div>
+    </div>
+
+    <button class="hud-toggle" id="btn-hud" type="button">UI</button>
+  </header>
+
+  <button class="hud-restore-float" id="btn-hud-restore" type="button">UI</button>
+
+  <div id="canvas-container"></div>
+
+  <div class="title-card" id="title-card">
+    <div class="race-board" id="race-board"></div>
+  </div>
+
+  <div class="minimap-wrap" id="minimap-wrap">
+    <div class="minimap-label"><span>MAP</span><span>CLICK JUMP</span></div>
+    <canvas id="minimap" width="156" height="156"></canvas>
+  </div>
+
+  <div class="hint-pill" id="hint-pill">DRAG: ORBIT &middot; RIGHT-CLICK / WASD: MOVE &middot; MAP: JUMP</div>
+
+  <!-- External 3D Runtime -->
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+
+  <!-- Commonized 27-Module Scale-Proof Drift Engine -->
+  <script defer src="js/core/math.js"></script>
+  <script defer src="js/core/config.js"></script>
+  <script defer src="js/core/registry.js"></script>
+  <script defer src="js/core/budget.js"></script>
+  <script defer src="js/core/batcher.js"></script>
+  <script defer src="js/core/primitives.js"></script>
+  <script defer src="js/core/engine.js"></script>
+  <script defer src="js/core/postfx.js"></script>
+  <script defer src="js/systems/lighting.js"></script>
+  <script defer src="js/materials/materials.js"></script>
+  <script defer src="js/materials/weathering.js"></script>
+  <script defer src="js/world/track.js"></script>
+  <script defer src="js/world/infrastructure.js"></script>
+  <script defer src="js/world/districts.js"></script>
+  <script defer src="js/world/environment.js"></script>
+  <script defer src="js/entities/wheelRig.js"></script>
+  <script defer src="js/entities/vehicles.js"></script>
+  <script defer src="js/world/setpieces.js"></script>
+  <script defer src="js/world/streetFurniture.js"></script>
+  <script defer src="js/entities/assetLoader.js"></script>
+  <script defer src="js/entities/fx.js"></script>
+  <script defer src="js/systems/audio.js"></script>
+  <script defer src="js/systems/camera.js"></script>
+  <script defer src="js/systems/physics.js"></script>
+  <script defer src="js/ui/minimap.js"></script>
+  <script defer src="js/ui/hud.js"></script>
+  <script defer src="js/main.js"></script>
+</body>
+</html>
