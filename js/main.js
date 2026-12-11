@@ -4,6 +4,8 @@
  *   shadow-caster minimum radius `0.75m`, micro-prop tagging, and r128 `InstancedMesh` frustum culling).
  * - Consolidates untextured PBR meshes into 3 Vertex-Color Master Materials (`MRC.Batcher` v2)
  *   and audits the compiled scene via `MRC.Budget.auditScene`.
+ * - Boots with AAA Vehicle Selection Garage Lobby (`MRC.Lobby`) over the live 3D diorama,
+ *   supporting dynamic live 5-car fleet swapping via `MRC.launchRace(selectedKeys)` and `MRC.openLobby()`.
  * - Boots in `FX: FAST` (0-FBO native 60fps) with 2-frame interleaved directional shadow updates
  *   and instant `#btn-fx` switching to `FX: ULTRA` (quarter-res bloom + volumetrics).
  */
@@ -57,33 +59,35 @@
     lighting.buildPointGlowBatches();
     vehicles.initFX();
 
-    const fleet = vehicles.spawnFleet();
+    // Spawn initial 5-car default lineup (falls back gracefully if VehicleCatalog is not loaded)
+    const defaultLineup = (MRC.VehicleCatalog && Array.isArray(MRC.VehicleCatalog.DEFAULT_LINEUP))
+      ? MRC.VehicleCatalog.DEFAULT_LINEUP.slice(0, 5)
+      : undefined;
+    let activeFleet = vehicles.spawnFleet(defaultLineup);
+    MRC.activeFleet = activeFleet;
     const fx = MRC.FX.createWorldFX(engine);
 
     // Stage 8 v2: Vertex-Color 3-Master-Material Consolidation + 3x3 Macro-Sectors + r128 InstancedMesh Culling
     MRC.Batcher.batchStaticWorld(engine.scene, engine.bindEnvReflection);
 
-    // Architectural Performance Budget Audit Gate
-    
-
-    // Hydrate all 19 pre-merged binary Blender GLB assets & pre-compile WebGL shaders
-    MRC.AssetLoader.hydrateBlenderAssets(engine, MAT, fleet, setpieces.festivalBlenderSlots, env.animatedProps);
+    // Hydrate all pre-merged binary Blender GLB assets & pre-compile WebGL shaders
+    MRC.AssetLoader.hydrateBlenderAssets(engine, MAT, activeFleet, setpieces.festivalBlenderSlots, env.animatedProps);
 
     const postfx = MRC.PostFX.createPostFX(engine);
     const audio = MRC.Audio.createAudioSystem();
-    const camSys = MRC.Camera.createCameraSystem(engine, track, fleet);
-    const hud = MRC.HUD.createHUD(engine, MAT, fx, camSys, audio, fleet.length, lighting, postfx);
-    const physics = MRC.Physics.createPhysicsSystem(engine, MAT, track, env, vehicles, fx, fleet);
+    const camSys = MRC.Camera.createCameraSystem(engine, track, activeFleet);
+    const hud = MRC.HUD.createHUD(engine, MAT, fx, camSys, audio, activeFleet.length, lighting, postfx);
+    const physics = MRC.Physics.createPhysicsSystem(engine, MAT, track, env, vehicles, fx, activeFleet);
 
     const minimap = MRC.Minimap.createMinimap(
       document.getElementById('minimap'),
       track,
-      fleet,
+      activeFleet,
       function (jumpU) {
         const baseLeadDist = jumpU * track.TRACK_LENGTH;
-        for (let i = 0; i < fleet.length; i++) {
-          fleet[i].dyn.totalDist = baseLeadDist - i * 2.8;
-          fleet[i].dyn.boostType = null;
+        for (let i = 0; i < activeFleet.length; i++) {
+          activeFleet[i].dyn.totalDist = baseLeadDist - i * 2.8;
+          activeFleet[i].dyn.boostType = null;
         }
         if (engine.requestShadowUpdate) engine.requestShadowUpdate();
       }
@@ -94,6 +98,80 @@
     engine.updateShadowFocus(camSys.camState.target, hud.sunOffset());
     MRC.lastBudgetAudit = MRC.Budget.auditScene(engine.scene, engine.renderer, engine.camera, engine.keyLight);
     engine.warmUpShaders();
+
+    // Live 5-car fleet swapper wired to the Garage Lobby & external API
+    let lobby = null;
+
+    function launchRace(selectedKeys) {
+      if (typeof vehicles.despawnFleet === 'function') {
+        vehicles.despawnFleet(activeFleet);
+      }
+      activeFleet = vehicles.spawnFleet(selectedKeys);
+      MRC.activeFleet = activeFleet;
+
+      if (MRC.AssetLoader && typeof MRC.AssetLoader.hydrateFleetVehicles === 'function') {
+        MRC.AssetLoader.hydrateFleetVehicles(engine, MAT, activeFleet);
+      }
+      if (physics && typeof physics.setFleet === 'function') {
+        physics.setFleet(activeFleet);
+      }
+      if (camSys && typeof camSys.setFleet === 'function') {
+        camSys.setFleet(activeFleet);
+      }
+      if (minimap && typeof minimap.setFleet === 'function') {
+        minimap.setFleet(activeFleet);
+      }
+      if (hud && typeof hud.rebuildLeaderboard === 'function') {
+        hud.rebuildLeaderboard(activeFleet.length);
+      }
+      if (hud && typeof hud.resetFocusLabel === 'function') {
+        hud.resetFocusLabel();
+      } else {
+        const btnFocusEl = document.getElementById('btn-focus');
+        if (btnFocusEl) btnFocusEl.textContent = 'CAM: PACK';
+      }
+
+      if (lobby && typeof lobby.close === 'function') {
+        lobby.close();
+      } else if (document.body && document.body.classList) {
+        document.body.classList.remove('lobby-open');
+      }
+
+      if (engine.requestShadowUpdate) engine.requestShadowUpdate();
+      const stepSim = physics.step(0.016, false, 1.0);
+      const focusEntry = camSys.update(0.016, stepSim.states, stepSim.ranked);
+      hud.updateTelemetry(0.2, focusEntry, stepSim.ranked);
+      minimap.draw(stepSim.states, 0.1);
+      return activeFleet;
+    }
+
+    if (MRC.Lobby && typeof MRC.Lobby.createLobby === 'function') {
+      lobby = MRC.Lobby.createLobby({
+        engine: engine,
+        MAT: MAT,
+        initialSelection: activeFleet.map(function (f) { return f.key; }),
+        onLaunchRace: launchRace
+      });
+    }
+
+    function openLobby(keys) {
+      if (lobby && typeof lobby.open === 'function') {
+        lobby.open(keys || activeFleet.map(function (f) { return f.key; }));
+      }
+    }
+
+    if (hud && typeof hud.setGarageHandler === 'function') {
+      hud.setGarageHandler(function () { openLobby(); });
+    }
+
+    MRC.launchRace = launchRace;
+    MRC.openLobby = openLobby;
+
+    const autoStart = (typeof location !== 'undefined' && location.search && location.search.indexOf('autostart=1') >= 0);
+    if (lobby) {
+      if (autoStart) lobby.close();
+      else lobby.open(activeFleet.map(function (f) { return f.key; }));
+    }
 
     const clock = new THREE.Clock();
     document.addEventListener('visibilitychange', function () {

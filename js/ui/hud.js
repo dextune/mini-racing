@@ -1,10 +1,10 @@
 /**
- * Zero-DOM-Thrash Top-Bar HUD Controller, `FX: FAST / ULTRA` Quality Toggle, Weather Switcher
- * & Pre-Cached 7-Row Leaderboard:
- * - Pre-allocates all 7 leaderboard DOM rows once at startup (`rowNodes[0..6]`) and updates
- *   only changed `.textContent` / swatch style at 10 Hz (ZERO `innerHTML` parsing or GC!).
- * - Wires `#btn-fx` (`FX: FAST` 0-FBO 60fps default <-> `FX: ULTRA` quarter-res bloom & volumetrics)
- *   with automatic synchronization if the 56fps Auto-Governor steps down!
+ * Zero-DOM-Thrash Top-Bar HUD Controller, `FX: FAST / ULTRA` Quality Toggle, Weather Switcher,
+ * `GARAGE` Switch & Dynamic Pre-Cached Leaderboard:
+ * - Pre-allocates leaderboard DOM rows (`rowNodes[0..N-1]`) and updates only changed `.textContent`
+ *   / swatch style at 10 Hz (ZERO `innerHTML` parsing or GC!).
+ * - Supports live fleet size/lineup updates via `rebuildLeaderboard(n)` / `setFleetCount(n)`,
+ *   `setGarageHandler(fn)`, and `resetFocusLabel()`.
  */
 window.MRC = window.MRC || {};
 
@@ -18,6 +18,7 @@ window.MRC = window.MRC || {};
     let isPlaying = true, speedIdx = 1, moodIdx = 0, boardTimer = 0.2;
     const speeds = [0.6, 1.0, 1.5, 2.2];
     let activeSunOffset = MOODS[0].sunOff;
+    let garageHandler = null;
 
     const btnPlay = document.getElementById('btn-play');
     const btnFocus = document.getElementById('btn-focus');
@@ -25,6 +26,7 @@ window.MRC = window.MRC || {};
     const btnMood = document.getElementById('btn-mood');
     const btnFx = document.getElementById('btn-fx');
     const btnAudio = document.getElementById('btn-audio');
+    const btnGarage = document.getElementById('btn-garage');
     const btnHud = document.getElementById('btn-hud');
     const btnHudRestore = document.getElementById('btn-hud-restore');
     const driftReadout = document.getElementById('drift-readout');
@@ -32,31 +34,42 @@ window.MRC = window.MRC || {};
     const sectorPill = document.getElementById('sector-pill');
     const raceBoard = document.getElementById('race-board');
 
-    const count = fleetCount || 7;
     const rowCache = [];
-    raceBoard.textContent = '';
-    for (let r = 0; r < count; r++) {
-      const row = document.createElement('div');
-      row.className = 'race-row';
-      const left = document.createElement('span');
-      left.className = 'race-row-left';
-      const pos = document.createElement('span');
-      pos.className = 'race-pos';
-      pos.textContent = String(r + 1);
-      const sw = document.createElement('span');
-      sw.className = 'race-swatch';
-      const nm = document.createElement('span');
-      nm.className = 'race-name';
-      left.appendChild(pos);
-      left.appendChild(sw);
-      left.appendChild(nm);
-      const spd = document.createElement('span');
-      spd.className = 'race-spd';
-      row.appendChild(left);
-      row.appendChild(spd);
-      raceBoard.appendChild(row);
-      rowCache.push({ row: row, sw: sw, nm: nm, spd: spd, prevName: '', prevKmh: -1, prevFocus: false });
+
+    function rebuildLeaderboard(n) {
+      const count = Math.max(1, n || 5);
+      rowCache.length = 0;
+      if (!raceBoard) return;
+      raceBoard.textContent = '';
+      if (raceBoard.children && raceBoard.children.length) {
+        raceBoard.children.length = 0;
+      }
+      for (let r = 0; r < count; r++) {
+        const row = document.createElement('div');
+        row.className = 'race-row';
+        const left = document.createElement('span');
+        left.className = 'race-row-left';
+        const pos = document.createElement('span');
+        pos.className = 'race-pos';
+        pos.textContent = String(r + 1);
+        const sw = document.createElement('span');
+        sw.className = 'race-swatch';
+        const nm = document.createElement('span');
+        nm.className = 'race-name';
+        left.appendChild(pos);
+        left.appendChild(sw);
+        left.appendChild(nm);
+        const spd = document.createElement('span');
+        spd.className = 'race-spd';
+        row.appendChild(left);
+        row.appendChild(spd);
+        raceBoard.appendChild(row);
+        rowCache.push({ row: row, sw: sw, nm: nm, spd: spd, prevName: '', prevKmh: -1, prevFocus: false });
+      }
+      boardTimer = 0.2;
     }
+
+    rebuildLeaderboard(fleetCount || 5);
 
     document.querySelectorAll('#view-group .dock-btn').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -65,22 +78,43 @@ window.MRC = window.MRC || {};
       });
     });
 
-    btnPlay.addEventListener('click', function () {
-      isPlaying = !isPlaying;
-      btnPlay.textContent = isPlaying ? 'PAUSE' : 'PLAY';
-      btnPlay.classList.toggle('active', !isPlaying);
-    });
+    if (btnPlay) {
+      btnPlay.addEventListener('click', function () {
+        isPlaying = !isPlaying;
+        btnPlay.textContent = isPlaying ? 'PAUSE' : 'PLAY';
+        btnPlay.classList.toggle('active', !isPlaying);
+      });
+    }
 
-    btnFocus.addEventListener('click', function () {
-      btnFocus.textContent = camSys.cycleFocus();
+    if (btnFocus) {
+      btnFocus.addEventListener('click', function () {
+        btnFocus.textContent = camSys.cycleFocus();
+        boardTimer = 0.2;
+        if (requestShadowUpdate) requestShadowUpdate();
+      });
+    }
+
+    if (btnSpeed) {
+      btnSpeed.addEventListener('click', function () {
+        speedIdx = (speedIdx + 1) % speeds.length;
+        btnSpeed.textContent = speeds[speedIdx].toFixed(1) + 'x';
+      });
+    }
+
+    if (btnGarage) {
+      btnGarage.addEventListener('click', function () {
+        if (typeof garageHandler === 'function') garageHandler();
+      });
+    }
+
+    function setGarageHandler(fn) {
+      garageHandler = typeof fn === 'function' ? fn : null;
+    }
+
+    function resetFocusLabel() {
+      if (btnFocus) btnFocus.textContent = 'CAM: PACK';
       boardTimer = 0.2;
-      if (requestShadowUpdate) requestShadowUpdate();
-    });
-
-    btnSpeed.addEventListener('click', function () {
-      speedIdx = (speedIdx + 1) % speeds.length;
-      btnSpeed.textContent = speeds[speedIdx].toFixed(1) + 'x';
-    });
+    }
 
     // FX: FAST (0-FBO Native 60fps) <-> FX: ULTRA (Quarter-Res Bloom & Volumetrics)
     function syncFxUI(mode) {
@@ -107,7 +141,7 @@ window.MRC = window.MRC || {};
 
     function applyMood(idx) {
       const m = MOODS[idx];
-      btnMood.textContent = m.label;
+      if (btnMood) btnMood.textContent = m.label;
       scene.background.setHex(m.bg);
       scene.fog = new THREE.FogExp2(m.fog, m.fogD);
       keyLight.color.setHex(m.sun); keyLight.intensity = m.sunI;
@@ -133,35 +167,45 @@ window.MRC = window.MRC || {};
       fx.setRainEnabled(m.rain);
     }
 
-    btnMood.addEventListener('click', function () {
-      moodIdx = (moodIdx + 1) % MOODS.length;
-      applyMood(moodIdx);
-    });
+    if (btnMood) {
+      btnMood.addEventListener('click', function () {
+        moodIdx = (moodIdx + 1) % MOODS.length;
+        applyMood(moodIdx);
+      });
+    }
 
-    btnAudio.addEventListener('click', function () {
-      const on = audioSys.toggle();
-      btnAudio.textContent = on ? 'SFX ON' : 'SFX OFF';
-      btnAudio.classList.toggle('active', on);
-    });
+    if (btnAudio) {
+      btnAudio.addEventListener('click', function () {
+        const on = audioSys.toggle();
+        btnAudio.textContent = on ? 'SFX ON' : 'SFX OFF';
+        btnAudio.classList.toggle('active', on);
+      });
+    }
 
     function toggleHudUI() {
       document.body.classList.toggle('hud-hidden');
       requestAnimationFrame(onResize);
     }
-    btnHud.addEventListener('click', toggleHudUI);
+    if (btnHud) btnHud.addEventListener('click', toggleHudUI);
     if (btnHudRestore) btnHudRestore.addEventListener('click', toggleHudUI);
 
     let prevSectorName = '', prevHot = false;
     function updateTelemetry(dt, focusEntry, ranked) {
+      if (!focusEntry || !focusEntry.st || !focusEntry.f) return;
       const focusSt = focusEntry.st;
       const deg = Math.round(Math.abs(focusSt.slip) * 57.3);
       const kmh = Math.round(focusEntry.f.dyn.speed * 6.4);
       const isHot = deg >= 18;
-      if (isHot !== prevHot) { prevHot = isHot; driftDot.classList.toggle('hot', isHot); }
-      driftReadout.textContent = deg >= 12 ? ('DRIFT ' + deg + '° · ' + kmh + ' km/h') : ('GRIP · ' + kmh + ' km/h');
-      if (focusSt.sector.name !== prevSectorName) {
+      if (isHot !== prevHot) {
+        prevHot = isHot;
+        if (driftDot) driftDot.classList.toggle('hot', isHot);
+      }
+      if (driftReadout) {
+        driftReadout.textContent = deg >= 12 ? ('DRIFT ' + deg + '° · ' + kmh + ' km/h') : ('GRIP · ' + kmh + ' km/h');
+      }
+      if (focusSt.sector && focusSt.sector.name !== prevSectorName) {
         prevSectorName = focusSt.sector.name;
-        sectorPill.textContent = prevSectorName;
+        if (sectorPill) sectorPill.textContent = prevSectorName;
       }
 
       boardTimer += dt;
@@ -194,7 +238,11 @@ window.MRC = window.MRC || {};
       isPlaying: function () { return isPlaying; },
       speedMul: function () { return speeds[speedIdx]; },
       sunOffset: function () { return activeSunOffset; },
-      updateTelemetry
+      updateTelemetry,
+      rebuildLeaderboard,
+      setFleetCount: rebuildLeaderboard,
+      setGarageHandler,
+      resetFocusLabel
     };
   }
 

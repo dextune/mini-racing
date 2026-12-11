@@ -1,17 +1,10 @@
 /**
- * Stage 9 — Deterministic 120 Hz Sub-Stepped 7-Vehicle Rally Physics, 4-Point Slope Grounding,
- * Crisp Restitution Wall-Tap Rebound & Mass-Weighted 2-Body Collision Solver (`MRC.Physics`):
- * - Fixed-timestep sub-stepping (`FIXED_DT = 1/120`, max 4 substeps) eliminates frame-rate jitter.
- * - Stage 9 4-Point Wheelbase & Track-Width 3D Slope Grounding:
- *   Samples exact 3D road/terrain elevation at Front (`+wb/2`), Rear (`-wb/2`), Left (`-tw/2`),
- *   Right (`+tw/2`), plus Crest Anti-Sinking Envelope so tires NEVER sink into `S4/S5` crests
- *   or float over dips on `S3 BRIDGE` or inside the `Mountain Tunnel`!
- * - Stage 9 Crisp Rally Wall-Tap Rebound:
- *   Per-vehicle restitution (`0.38..0.52`), tangential friction speed scrub, inward lateral rebound,
- *   angular `slipVel` counter-kick (straightening out of guardrails / tunnel walls / bridge trusses
- *   instead of scraping!), body roll jolt, and localized metallic wall-tap spark bursts!
- * - Stage 9 Mass-Weighted Anisotropic 2-Body Car-to-Car Collision & C1 Cubic Hermite Overtaking
- *   across all 7 vehicles (`FOOD TRUCK` 2680kg .. `AE86 COUPE` 960kg, `POJANGMACHA`, `POWER TILLER`).
+ * Deterministic 120 Hz Sub-Stepped Dynamic-Fleet Rally Physics, 4-Point Slope Grounding,
+ * Crisp Restitution Wall-Tap Rebound, Mass-Weighted 2-Body Collision Solver & Special-Node Animator (`MRC.Physics`):
+ * - Supports dynamic fleet hot-swapping via `setFleet(newFleet)` without recreating the physics system.
+ * - Reads per-vehicle `schema.massSpec` (falling back to `MASS_SPECS` / `DEFAULT_MASS_SPEC`) across all 56 vehicles.
+ * - Animates procedural `specialNodes` (`beacon`, `mixerDrum`, `armPivot`, `sweeperBrush`, `radarDish`)
+ *   and drives `schema.steamAnchors` & `schema.dieselStackTip` emitters for any vehicle that defines them!
  */
 window.MRC = window.MRC || {};
 
@@ -21,14 +14,20 @@ window.MRC = window.MRC || {};
   const MASS_SPECS = {
     truck:       { mass: 2680, wb: 0.86, tw: 0.66, rest: 0.38, fric: 0.14, kick: 1.55 },
     yellow:      { mass: 1420, wb: 0.88, tw: 0.68, rest: 0.48, fric: 0.10, kick: 2.15 },
-    hatch:         { mass: 1230, wb: 0.78, tw: 0.68, rest: 0.50, fric: 0.09, kick: 2.35 },
+    hatch:       { mass: 1230, wb: 0.78, tw: 0.68, rest: 0.50, fric: 0.09, kick: 2.35 },
     pickup:      { mass: 1980, wb: 0.94, tw: 0.72, rest: 0.42, fric: 0.12, kick: 1.85 },
     coupe:       { mass:  960, wb: 0.84, tw: 0.64, rest: 0.52, fric: 0.08, kick: 2.45 },
     pojangmacha: { mass: 1540, wb: 0.72, tw: 0.68, rest: 0.42, fric: 0.12, kick: 1.80 },
     tiller:      { mass: 1120, wb: 1.02, tw: 0.64, rest: 0.40, fric: 0.13, kick: 1.75 }
   };
 
-  function createPhysicsSystem(engine, MAT, track, env, vehicles, fx, fleet) {
+  const DEFAULT_MASS_SPEC = { mass: 1450, wb: 0.86, tw: 0.68, rest: 0.44, fric: 0.11, kick: 2.00 };
+
+  function getMassSpec(entry) {
+    return (entry && entry.schema && entry.schema.massSpec) || MASS_SPECS[entry && entry.key] || DEFAULT_MASS_SPEC;
+  }
+
+  function createPhysicsSystem(engine, MAT, track, env, vehicles, fx, initialFleet) {
     const { clamp, lerp, smoothstep, cubicHermite, TAU } = MRC.Math;
     const { cloudGroup } = engine;
     const { sampleTrack, TRACK_LENGTH, ROAD_W, getSectorAt, getWorldTerrainHeight, getTerrainSlopeAngles } = track;
@@ -38,21 +37,33 @@ window.MRC = window.MRC || {};
 
     const FIXED_DT = 1 / 120;
     const MAX_SUBSTEPS = 4;
-    let accum = 0, fxTimer = 0, backfireTimer = 0, t = 0;
+    let accum = 0, fxTimer = 0, backfireTimer = 0, backfireCarIdx = -1, t = 0;
 
     const SECTORS_FALLBACK = MRC.Config.SECTORS[0];
-    const carStates = fleet.map(function () {
-      return {
-        pos: new THREE.Vector3(),
-        tan: new THREE.Vector3(),
-        slip: 0,
-        sector: SECTORS_FALLBACK,
-        slopeAngle: 0,
-        camberAngle: 0
-      };
-    });
+    let fleet = [];
+    let carStates = [];
+    let rankedBuf = [];
 
-    const rankedBuf = fleet.map(function (f, idx) { return { idx: idx, f: f, st: carStates[idx] }; });
+    function setFleet(newFleet) {
+      fleet = Array.isArray(newFleet) ? newFleet : [];
+      carStates = fleet.map(function () {
+        return {
+          pos: new THREE.Vector3(),
+          tan: new THREE.Vector3(),
+          slip: 0,
+          sector: SECTORS_FALLBACK,
+          slopeAngle: 0,
+          camberAngle: 0
+        };
+      });
+      rankedBuf = fleet.map(function (f, idx) {
+        return { idx: idx, f: f, st: carStates[idx] };
+      });
+      backfireTimer = 0;
+      backfireCarIdx = -1;
+    }
+
+    setFleet(initialFleet);
 
     const _pCur = new THREE.Vector3(), _tCur = new THREE.Vector3();
     const _pFront = new THREE.Vector3(), _pRear = new THREE.Vector3();
@@ -71,12 +82,10 @@ window.MRC = window.MRC || {};
       return clamp((raw >= 0 ? 1 : -1) * Math.pow(excess * gain, 0.82) * 0.88, -0.94, 0.94);
     }
 
-    // Exact 3D crowned road & shoulder surface elevation sampler at (u, lateralOffset)
     function sampleRoadSurfaceHeightAt(u, lat, pSample, rightVec) {
       const halfW = ROAD_W * 0.5;
       const absL = Math.abs(lat);
       if (absL <= halfW + 0.35) {
-        // Crowned road ribbon profile matching track.js (+0.142m centerline -> +0.120m edge)
         const crown = lerp(0.142, 0.120, clamp(absL / halfW, 0, 1));
         return pSample.y + crown;
       }
@@ -88,7 +97,7 @@ window.MRC = window.MRC || {};
 
     function integrateCarSubstep(idx, entry, dt, isPlaying, speedRatio) {
       const carObj = entry.obj, state = entry.dyn, schema = entry.schema;
-      const mSpec = MASS_SPECS[entry.key] || MASS_SPECS.hatch;
+      const mSpec = getMassSpec(entry);
       const uW = ((state.totalDist / TRACK_LENGTH) % 1 + 1) % 1;
       state.u = uW;
       sampleTrack(uW, _pCur, _tCur);
@@ -102,6 +111,7 @@ window.MRC = window.MRC || {};
 
       if (schema.hasBackfire && (Math.abs(state.slipVel) > 1.9 || (prevSign !== 0 && prevSign !== Math.sign(state.slip))) && backfireTimer <= 0) {
         backfireTimer = 0.14;
+        backfireCarIdx = idx;
       }
 
       const desiredLat = state.overtakeLat + state.slip * 0.44;
@@ -109,13 +119,9 @@ window.MRC = window.MRC || {};
       state.latVel += latForce * dt;
       state.latCur += state.latVel * dt;
 
-      // =======================================================================
-      // STAGE 9: Crisp Rally Wall-Tap Rebound (Restitution + Friction + Counter-Kick!)
-      // =======================================================================
       if (state.wallCooldown === undefined) state.wallCooldown = 0;
       if (state.wallCooldown > 0) state.wallCooldown -= dt;
 
-      // Account for rotated drifting vehicle outer corner projection
       const sinSlip = Math.abs(Math.sin(state.slip));
       const dynHalfExtent = 0.56 + sinSlip * 0.14;
       const maxLat = ROAD_W * 0.5 - dynHalfExtent;
@@ -126,7 +132,6 @@ window.MRC = window.MRC || {};
         state.latCur = maxLat;
         wallSide = 1;
         state.latVel = -(impactVel * mSpec.rest + 0.36);
-        // Angular slip counter-kick straightens drifting tail away from outer wall!
         state.slipVel -= (0.85 + impactVel * 0.55) * mSpec.kick;
         state.slip *= 0.84;
         state.speed = Math.max(9.0, state.speed * (1.0 - clamp(impactVel * 0.025 * mSpec.fric, 0.005, 0.08)));
@@ -143,9 +148,6 @@ window.MRC = window.MRC || {};
       }
       state.jolt *= Math.exp(-dt * 10.5);
 
-      // =======================================================================
-      // STAGE 9: 4-Point Wheelbase & Track-Width 3D Slope Grounding + Crest Guard
-      // =======================================================================
       _right.set(-_tCur.z, 0, _tCur.x).normalize();
       const carYaw = Math.atan2(-_tCur.z, _tCur.x) - state.slip;
       const cosSlip = Math.cos(state.slip);
@@ -165,13 +167,11 @@ window.MRC = window.MRC || {};
       const hFront  = sampleRoadSurfaceHeightAt(uW + duF, state.latCur + dLatF, _pFront, _right);
       const hRear   = sampleRoadSurfaceHeightAt(uW - duF, state.latCur - dLatF, _pRear, _right);
 
-      // Left (-tw/2) and Right (+tw/2) lateral contact patch elevations
       sampleTrack(uW - duR, _tmpV1, null);
       const hLeft = sampleRoadSurfaceHeightAt(uW - duR, state.latCur - dLatR, _tmpV1, _right);
       sampleTrack(uW + duR, _tmpV2, null);
       const hRight = sampleRoadSurfaceHeightAt(uW + duR, state.latCur + dLatR, _tmpV2, _right);
 
-      // Crest anti-sinking envelope + dip tracking (never sinks into crests, never floats over dips!)
       const chordMidY = (hFront + hRear + hLeft + hRight) * 0.25;
       const targetGroundY = Math.max(hCenter, chordMidY) - 0.008;
 
@@ -186,7 +186,6 @@ window.MRC = window.MRC || {};
         state.groundY = targetGroundY;
         state.groundVelY = 0;
       } else {
-        // Strong rally downforce + gravity tracks steep downhill dips tightly without floating
         state.groundVelY -= 38.0 * dt;
         state.groundY = Math.max(targetGroundY, state.groundY + state.groundVelY * dt);
         if (state.groundY <= targetGroundY) state.groundVelY = 0;
@@ -211,7 +210,6 @@ window.MRC = window.MRC || {};
         spawnWallSparks(_tmpV1, Math.min(6, 3 + Math.round(impactVel * 1.4)));
       }
 
-      // 4-Wheel Crest/Dip Suspension Heave + Squat/Dive Pitch + Body Roll
       if (state.prevRoadY === undefined) {
         state.prevRoadY = state.groundY; state.heave = 0; state.heaveVel = 0; state.wheelSpin = 0; state.prevSpd = state.speed;
       }
@@ -221,14 +219,14 @@ window.MRC = window.MRC || {};
       state.heaveVel += ((targetHeave - state.heave) * 66.0 - state.heaveVel * 13.2) * dt;
       state.heave = clamp(state.heave + state.heaveVel * dt, -0.045, 0.065);
 
-      // Power Tiller single-cylinder harmonic diesel combustion chug vibration!
       let dieselChugY = 0, dieselChugRoll = 0;
-      if (entry.key === 'tiller' && isPlaying) {
+      if ((entry.key === 'tiller' || schema.engineVoice === 'diesel') && isPlaying) {
+        const amp = entry.key === 'tiller' ? 1.0 : 0.45;
         const chugHz = 8.5 + speedRatio * 11.5;
         state.chugPhase = (state.chugPhase + dt * chugHz * TAU) % TAU;
         const pulse = Math.sin(state.chugPhase) + 0.35 * Math.sin(state.chugPhase * 2);
-        dieselChugY = pulse * 0.0048;
-        dieselChugRoll = pulse * 0.012;
+        dieselChugY = pulse * 0.0048 * amp;
+        dieselChugRoll = pulse * 0.012 * amp;
       }
       carObj.body.position.y = state.heave + dieselChugY;
 
@@ -241,13 +239,12 @@ window.MRC = window.MRC || {};
       const targetBodyRoll = -state.slip * rollGain - state.slipVel * 0.02 + state.jolt + dieselChugRoll;
       carObj.body.rotation.x = lerp(carObj.body.rotation.x, targetBodyRoll, 1 - Math.exp(-dt * 12));
 
-      // Front steering knuckle counter-steer & TAU-wrapped wheel spin (calipers stay fixed on knuckle!)
       const counterSteer = clamp(state.slip * 0.88, -0.62, 0.62);
       for (let i = 0; i < carObj.frontPivots.length; i++) carObj.frontPivots[i].rotation.y = counterSteer;
       state.wheelSpin = (state.wheelSpin - dt * 42 * speedRatio) % TAU;
       for (let i = 0; i < carObj.wheels.length; i++) carObj.wheels[i].rotation.z = state.wheelSpin;
 
-      // Special Animated Sub-Nodes for POJANGMACHA & POWER TILLER
+      // GLB Animated Sub-Nodes (POJANGMACHA & POWER TILLER)
       if (carObj.lanternsNode) {
         carObj.lanternsNode.rotation.x = clamp(state.slip * 0.38 + Math.sin(t * 5.2 + idx) * 0.05, -0.45, 0.45);
         carObj.lanternsNode.rotation.z = clamp(-targetPitch * 2.2 + Math.cos(t * 4.4) * 0.04, -0.32, 0.32);
@@ -261,6 +258,26 @@ window.MRC = window.MRC || {};
         state.trailerYawVel += hForce * dt;
         state.trailerYaw = clamp(state.trailerYaw + state.trailerYawVel * dt, -0.44, 0.44);
         carObj.trailerPivotNode.rotation.y = state.trailerYaw;
+      }
+
+      // Procedural Special Vehicle Animated Sub-Nodes
+      if (carObj.specialNodes) {
+        const sn = carObj.specialNodes;
+        if (sn.beacon) {
+          sn.beacon.rotation.y = (sn.beacon.rotation.y + dt * 9.5) % TAU;
+        }
+        if (sn.mixerDrum) {
+          sn.mixerDrum.rotation.x = (sn.mixerDrum.rotation.x + dt * 2.2) % TAU;
+        }
+        if (sn.armPivot) {
+          sn.armPivot.rotation.z = Math.sin(t * 2.5 + idx) * 0.14;
+        }
+        if (sn.sweeperBrush) {
+          sn.sweeperBrush.rotation.y = (sn.sweeperBrush.rotation.y + dt * 9.0) % TAU;
+        }
+        if (sn.radarDish) {
+          sn.radarDish.rotation.y = Math.sin(t * 1.4 + idx) * 0.8;
+        }
       }
 
       const cs = carStates[idx];
@@ -318,7 +335,6 @@ window.MRC = window.MRC || {};
           d.totalDist += d.speed * subDt;
         }
 
-        // Smooth C1 Cubic Hermite Overtaking Lateral Lane Planner (7-car collision lookahead)
         let desiredLane = f.latBase;
         for (let j = 0; j < fleet.length; j++) {
           if (i === j) continue;
@@ -339,14 +355,14 @@ window.MRC = window.MRC || {};
         integrateCarSubstep(i, f, isPlaying ? subDt : 0.0001, isPlaying, d.speed / 14.5);
       }
 
-      // STAGE 9: Mass-Weighted Anisotropic 2-Body Sliding & Momentum-Transfer Collision Solver
+      // Mass-Weighted Anisotropic 2-Body Sliding & Momentum-Transfer Collision Solver
       for (let i = 0; i < fleet.length; i++) {
         for (let j = i + 1; j < fleet.length; j++) {
           const dA = fleet[i].dyn, dB = fleet[j].dyn;
-          const mA = (MASS_SPECS[fleet[i].key] || MASS_SPECS.hatch).mass;
-          const mB = (MASS_SPECS[fleet[j].key] || MASS_SPECS.hatch).mass;
+          const mA = getMassSpec(fleet[i]).mass;
+          const mB = getMassSpec(fleet[j]).mass;
           const invSum = 1.0 / (mA + mB);
-          const wA = mB * invSum; // lighter vehicle receives larger impulse share!
+          const wA = mB * invSum;
           const wB = mA * invSum;
 
           const lonDiff = dB.totalDist - dA.totalDist;
@@ -430,13 +446,13 @@ window.MRC = window.MRC || {};
           }
         }
 
-        if (isPlaying && (f.schema.steamAnchors || f.schema.dieselStackTip)) {
+        if (isPlaying && ((f.schema.steamAnchors && f.schema.steamAnchors.length) || f.schema.dieselStackTip)) {
           d.vaporTimer -= dt;
           if (d.vaporTimer <= 0) {
             f.obj.root.updateMatrixWorld();
-            if (f.schema.steamAnchors) {
+            if (f.schema.steamAnchors && f.schema.steamAnchors.length) {
               d.vaporTimer = 0.085;
-              const anch = f.schema.steamAnchors[(Math.random() < 0.5) ? 0 : 1];
+              const anch = f.schema.steamAnchors[Math.floor(Math.random() * f.schema.steamAnchors.length)];
               _tmpV1.set(anch[0], anch[1], anch[2]).applyMatrix4(f.obj.root.matrixWorld);
               spawnVaporPuff(_tmpV1, 2, 0, 0.62, 0);
             } else if (f.schema.dieselStackTip) {
@@ -451,7 +467,8 @@ window.MRC = window.MRC || {};
 
       if (backfireTimer > 0 && isPlaying) {
         backfireTimer -= dt;
-        const yCar = fleet[1] && fleet[1].obj;
+        const bEntry = backfireCarIdx >= 0 && backfireCarIdx < fleet.length ? fleet[backfireCarIdx] : null;
+        const yCar = bEntry && bEntry.obj;
         if (yCar && yCar.boostFlame && Math.random() < 0.45) {
           yCar.root.updateMatrixWorld();
           yCar.boostFlame.group.getWorldPosition(_tmpV1);
@@ -487,9 +504,7 @@ window.MRC = window.MRC || {};
       updateRealExhaustFire(dt);
       updateRain(dt);
 
-      // =========================================================================
-      // LIVING WORLD MECHANICAL & ECOLOGICAL ANIMATIONS
-      // =========================================================================
+      // Living World Mechanical & Ecological Animations
       cloudGroup.position.x = Math.sin(t * 0.015) * 18;
       if (animatedProps.waterwheel) animatedProps.waterwheel.rotation.x += dt * 0.85;
       for (let i = 0; i < animatedProps.turbines.length; i++) {
@@ -603,7 +618,7 @@ window.MRC = window.MRC || {};
       return { states: carStates, ranked: rankedBuf, maxSlip: maxSlip, anyGravel: anyGravel };
     }
 
-    return { step };
+    return { step, setFleet };
   }
 
   MRC.Physics = { createPhysicsSystem };

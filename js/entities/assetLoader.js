@@ -1,71 +1,123 @@
 /**
- * Asynchronous Binary GLB Asset Loader — Hydrates all 19 Pre-Merged Blender 3.4.1 GLB Assets:
- * - 7 Hero Vehicles (5 Rally Cars + Korean Street-Food `POJANGMACHA` + `POWER TILLER`)
+ * Asynchronous Binary GLB Asset Loader with URL Scene Caching (`MRC.AssetLoader`):
+ * - Caches loaded GLTF scenes by `url` so returning to Garage and re-launching with any
+ *   GLB vehicle clones instantaneously without re-fetching!
+ * - `hydrateFleetVehicles(engine, MAT, fleet)`: hydrates ONLY entries where
+ *   `entry.schema.glbKey && MODEL_PATHS[entry.schema.glbKey]`.
  * - Binds `Lanterns` (Pojangmacha pendulum), `Flywheel` (Power Tiller diesel flywheel),
- *   and `TrailerPivot` (Power Tiller kingpin hitch + re-parented rear trailer wheels!)
+ *   and `TrailerPivot` (Power Tiller kingpin hitch + re-parented rear trailer wheels!).
  * - Applies zero-copy r128 `computeInstancedBoundingSphere` on hydrated Pine, Broadleaf, and Rock
  *   `InstancedMesh`es so off-camera forests & rocks frustum-cull cleanly!
- * - Consolidates parked Food Trucks & Caravans via Vertex-Color `mergeGroupByMaterial`.
  */
 window.MRC = window.MRC || {};
 
 (function (MRC) {
   'use strict';
 
-  function hydrateBlenderAssets(engine, MAT, fleet, festivalBlenderSlots, animatedProps) {
-    if (typeof THREE.GLTFLoader !== 'function') return;
-    const { scene, bindEnvReflection, warmUpShaders } = engine;
-    const { mergeGroupByMaterial, createGlowPool, computeInstancedBoundingSphere } = MRC.Batcher;
-    const { freezeStaticObject } = MRC.Math;
-    const { MODEL_PATHS } = MRC.Config;
-    const loader = new THREE.GLTFLoader();
+  const gltfCache = new Map();
+  const inFlightLoads = new Map();
+  let sharedLoader = null;
 
-    let pendingLoads = 0;
-    function trackLoad(url, onLoad) {
-      if (!url) return;
-      pendingLoads++;
-      loader.load(url, function (gltf) {
-        try { onLoad(gltf); } finally {
-          pendingLoads--;
-          if (pendingLoads === 0) warmUpShaders();
-        }
-      }, undefined, function () {
-        pendingLoads--;
-        if (pendingLoads === 0) warmUpShaders();
-      });
+  function getLoader() {
+    if (!sharedLoader && typeof THREE.GLTFLoader === 'function') {
+      sharedLoader = new THREE.GLTFLoader();
     }
+    return sharedLoader;
+  }
 
-    function prepMaterials(root, envBoost) {
-      root.traverse(function (c) {
-        if (c.isMesh) {
-          c.castShadow = true; c.receiveShadow = true;
-          if (c.material && c.material.isMeshStandardMaterial) {
-            const mName = (c.material.name || '').toLowerCase();
-            const isVinyl = mName.indexOf('vinyl') >= 0;
-            if (isVinyl) {
-              c.material.transparent = true;
-              c.material.opacity = 0.46;
-              c.material.depthWrite = false;
-            } else {
-              c.material.transparent = false;
-              c.material.opacity = 1.0;
-              c.material.depthWrite = true;
-            }
-            const isGlass = mName.indexOf('glass') >= 0 || isVinyl;
-            const isMetal = c.material.metalness > 0.75 && !isGlass;
+  function prepMaterials(root, envBoost, bindEnvReflection) {
+    root.traverse(function (c) {
+      if (c.isMesh) {
+        c.castShadow = true; c.receiveShadow = true;
+        if (c.material && c.material.isMeshStandardMaterial) {
+          const mName = (c.material.name || '').toLowerCase();
+          const isVinyl = mName.indexOf('vinyl') >= 0;
+          if (isVinyl) {
+            c.material.transparent = true;
+            c.material.opacity = 0.46;
+            c.material.depthWrite = false;
+          } else {
+            c.material.transparent = false;
+            c.material.opacity = 1.0;
+            c.material.depthWrite = true;
+          }
+          const isGlass = mName.indexOf('glass') >= 0 || isVinyl;
+          const isMetal = c.material.metalness > 0.75 && !isGlass;
+          if (typeof bindEnvReflection === 'function') {
             bindEnvReflection(c.material, isGlass ? 1.65 : (isMetal ? 1.45 : (envBoost || 1.0)));
           }
         }
-      });
+      }
+    });
+  }
+
+  function loadCachedGLTF(url, onSuccess, onDone) {
+    if (!url) {
+      if (onDone) onDone();
+      return;
+    }
+    if (gltfCache.has(url)) {
+      try { onSuccess(gltfCache.get(url)); } finally {
+        if (onDone) onDone();
+      }
+      return;
+    }
+    const loader = getLoader();
+    if (!loader) {
+      if (onDone) onDone();
+      return;
+    }
+    let waiters = inFlightLoads.get(url);
+    if (waiters) {
+      waiters.push({ onSuccess: onSuccess, onDone: onDone });
+      return;
+    }
+    waiters = [{ onSuccess: onSuccess, onDone: onDone }];
+    inFlightLoads.set(url, waiters);
+
+    loader.load(url, function (gltf) {
+      gltfCache.set(url, gltf);
+      inFlightLoads.delete(url);
+      for (let i = 0; i < waiters.length; i++) {
+        try { waiters[i].onSuccess(gltf); } finally {
+          if (waiters[i].onDone) waiters[i].onDone();
+        }
+      }
+    }, undefined, function () {
+      inFlightLoads.delete(url);
+      for (let i = 0; i < waiters.length; i++) {
+        if (waiters[i].onDone) waiters[i].onDone();
+      }
+    });
+  }
+
+  function hydrateFleetVehicles(engine, MAT, fleet) {
+    if (!Array.isArray(fleet) || !fleet.length) return;
+    if (typeof THREE.GLTFLoader !== 'function') return;
+    const { bindEnvReflection, warmUpShaders } = engine;
+    const { MODEL_PATHS } = MRC.Config;
+
+    let pending = 0;
+    function onOneDone() {
+      pending--;
+      if (pending === 0 && typeof warmUpShaders === 'function') warmUpShaders();
     }
 
     fleet.forEach(function (entry) {
-      const url = MODEL_PATHS[entry.key];
-      trackLoad(url, function (gltf) {
+      const glbKey = entry && entry.schema && entry.schema.glbKey;
+      if (!glbKey || !MODEL_PATHS[glbKey]) return;
+      const url = MODEL_PATHS[glbKey];
+      pending++;
+      loadCachedGLTF(url, function (gltf) {
+        if (!entry.obj || !entry.obj.modelSlot) return;
         const slot = entry.obj.modelSlot;
         while (slot.children.length > 0) slot.remove(slot.children[0]);
-        const model = gltf.scene;
-        prepMaterials(model, 1.15);
+        const model = gltf.scene.clone(true);
+        prepMaterials(model, 1.15, bindEnvReflection);
+
+        entry.obj.lanternsNode = null;
+        entry.obj.flywheelNode = null;
+        entry.obj.trailerPivotNode = null;
 
         model.traverse(function (n) {
           if (n.name === 'Lanterns') {
@@ -82,21 +134,56 @@ window.MRC = window.MRC || {};
 
         slot.add(model);
 
-        if (entry.obj.trailerPivotNode && entry.obj.trailerWheelKnuckles.length) {
+        if (entry.obj.trailerPivotNode && entry.obj.trailerWheelKnuckles && entry.obj.trailerWheelKnuckles.length) {
           const piv = entry.obj.trailerPivotNode;
           const kp = entry.schema.kingpin || [0.1564, 0.1932, 0];
           entry.obj.trailerWheelKnuckles.forEach(function (kn) {
+            if (kn.parent === piv) return;
             if (kn.parent) kn.parent.remove(kn);
-            kn.position.set(
-              kn.position.x - kp[0],
-              kn.position.y - kp[1],
-              kn.position.z - kp[2]
-            );
+            const orig = kn.userData && kn.userData.origSpec;
+            const bx = orig ? orig.x : kn.position.x;
+            const by = orig ? orig.y : kn.position.y;
+            const bz = orig ? orig.z : kn.position.z;
+            kn.position.set(bx - kp[0], by - kp[1], bz - kp[2]);
             piv.add(kn);
           });
         }
-      });
+      }, onOneDone);
     });
+  }
+
+  function hydratePreviewSlot(engine, glbKey, slot) {
+    if (!glbKey || !slot) return;
+    const { MODEL_PATHS } = MRC.Config;
+    const url = MODEL_PATHS[glbKey];
+    if (!url) return;
+    const bindEnvReflection = engine && engine.bindEnvReflection;
+    loadCachedGLTF(url, function (gltf) {
+      while (slot.children.length > 0) slot.remove(slot.children[0]);
+      const model = gltf.scene.clone(true);
+      prepMaterials(model, 1.15, bindEnvReflection);
+      slot.add(model);
+    });
+  }
+
+  function hydrateBlenderAssets(engine, MAT, fleet, festivalBlenderSlots, animatedProps) {
+    if (typeof THREE.GLTFLoader !== 'function') return;
+    const { scene, bindEnvReflection, warmUpShaders } = engine;
+    const { mergeGroupByMaterial, createGlowPool, computeInstancedBoundingSphere } = MRC.Batcher;
+    const { freezeStaticObject } = MRC.Math;
+    const { MODEL_PATHS } = MRC.Config;
+
+    hydrateFleetVehicles(engine, MAT, fleet);
+
+    let pendingLoads = 0;
+    function trackLoad(url, onLoad) {
+      if (!url) return;
+      pendingLoads++;
+      loadCachedGLTF(url, onLoad, function () {
+        pendingLoads--;
+        if (pendingLoads === 0 && typeof warmUpShaders === 'function') warmUpShaders();
+      });
+    }
 
     function loadEnvGeos(url, onGeos) {
       trackLoad(url, function (gltf) {
@@ -121,7 +208,7 @@ window.MRC = window.MRC || {};
         if (!gTr || !gFol) return;
         reg.pines.forEach(function (p) {
           p.trunk.geometry.dispose(); p.trunk.geometry = gTr;
-          p.trunk.castShadow = false; // foliage casts the tree shadow; saves trunk shadow pass!
+          p.trunk.castShadow = false;
           p.foliage.geometry.dispose(); p.foliage.geometry = gFol;
           p.foliage.castShadow = true; p.foliage.receiveShadow = true;
           computeInstancedBoundingSphere(p.trunk);
@@ -168,7 +255,7 @@ window.MRC = window.MRC || {};
 
       ['horse', 'cow', 'sheep'].forEach(function (species) {
         trackLoad(MODEL_PATHS[species], function (gltf) {
-          prepMaterials(gltf.scene, 0.55);
+          prepMaterials(gltf.scene, 0.55, bindEnvReflection);
           reg.animals.forEach(function (a) {
             if (a.type !== species) return;
             const ag = a.group;
@@ -195,8 +282,9 @@ window.MRC = window.MRC || {};
       if (animatedProps.train && MODEL_PATHS.train) {
         trackLoad(MODEL_PATHS.train, function (gltf) {
           while (animatedProps.train.children.length > 0) animatedProps.train.remove(animatedProps.train.children[0]);
-          prepMaterials(gltf.scene, 0.95);
-          animatedProps.train.add(gltf.scene);
+          const m = gltf.scene.clone(true);
+          prepMaterials(m, 0.95, bindEnvReflection);
+          animatedProps.train.add(m);
           [-9.6, 9.6].forEach(function (lx) {
             const hlGlow = createGlowPool(0xFFF0C2, 3.8, 1.8, false);
             hlGlow.position.set(lx, 0.04, 0);
@@ -208,8 +296,8 @@ window.MRC = window.MRC || {};
       if (animatedProps.heliSlot && MODEL_PATHS.helicopter) {
         trackLoad(MODEL_PATHS.helicopter, function (gltf) {
           while (animatedProps.heliSlot.children.length > 0) animatedProps.heliSlot.remove(animatedProps.heliSlot.children[0]);
-          const m = gltf.scene;
-          prepMaterials(m, 1.25);
+          const m = gltf.scene.clone(true);
+          prepMaterials(m, 1.25, bindEnvReflection);
           let mainR = null, tailR = null;
           m.traverse(function (n) {
             if (n.name === 'MainRotor') mainR = n;
@@ -244,8 +332,8 @@ window.MRC = window.MRC || {};
       if (animatedProps.combineSlot && MODEL_PATHS.combine) {
         trackLoad(MODEL_PATHS.combine, function (gltf) {
           while (animatedProps.combineSlot.children.length > 0) animatedProps.combineSlot.remove(animatedProps.combineSlot.children[0]);
-          const m = gltf.scene;
-          prepMaterials(m, 1.0);
+          const m = gltf.scene.clone(true);
+          prepMaterials(m, 1.0, bindEnvReflection);
           let reel = null;
           m.traverse(function (n) { if (n.name === 'HeaderReel') reel = n; });
           animatedProps.combineSlot.add(m);
@@ -256,25 +344,25 @@ window.MRC = window.MRC || {};
       if (animatedProps.tractorSlot && MODEL_PATHS.tractor) {
         trackLoad(MODEL_PATHS.tractor, function (gltf) {
           while (animatedProps.tractorSlot.children.length > 0) animatedProps.tractorSlot.remove(animatedProps.tractorSlot.children[0]);
-          const m = gltf.scene;
-          prepMaterials(m, 0.95);
+          const m = gltf.scene.clone(true);
+          prepMaterials(m, 0.95, bindEnvReflection);
           animatedProps.tractorSlot.add(m);
           freezeStaticObject(animatedProps.tractorSlot);
         });
       }
     }
 
-    if (festivalBlenderSlots.eventStage && MODEL_PATHS.eventTruck) {
+    if (festivalBlenderSlots && festivalBlenderSlots.eventStage && MODEL_PATHS.eventTruck) {
       trackLoad(MODEL_PATHS.eventTruck, function (gltf) {
-        const m = gltf.scene;
-        prepMaterials(m, 1.05);
+        const m = gltf.scene.clone(true);
+        prepMaterials(m, 1.05, bindEnvReflection);
         festivalBlenderSlots.eventStage.add(m);
         mergeGroupByMaterial(festivalBlenderSlots.eventStage, function (c) { return c.userData && c.userData.dynamic; }, bindEnvReflection);
         freezeStaticObject(festivalBlenderSlots.eventStage);
       });
     }
 
-    if (festivalBlenderSlots.foodTrucks.length && MODEL_PATHS.truck) {
+    if (festivalBlenderSlots && festivalBlenderSlots.foodTrucks && festivalBlenderSlots.foodTrucks.length && MODEL_PATHS.truck) {
       trackLoad(MODEL_PATHS.truck, function (gltf) {
         festivalBlenderSlots.foodTrucks.forEach(function (slot) {
           const clone = gltf.scene.clone(true);
@@ -297,7 +385,7 @@ window.MRC = window.MRC || {};
       });
     }
 
-    if (festivalBlenderSlots.caravans.length && MODEL_PATHS.caravan) {
+    if (festivalBlenderSlots && festivalBlenderSlots.caravans && festivalBlenderSlots.caravans.length && MODEL_PATHS.caravan) {
       trackLoad(MODEL_PATHS.caravan, function (gltf) {
         festivalBlenderSlots.caravans.forEach(function (slot) {
           const clone = gltf.scene.clone(true);
@@ -321,5 +409,9 @@ window.MRC = window.MRC || {};
     }
   }
 
-  MRC.AssetLoader = { hydrateBlenderAssets };
+  MRC.AssetLoader = {
+    hydrateBlenderAssets,
+    hydrateFleetVehicles,
+    hydratePreviewSlot
+  };
 })(window.MRC);

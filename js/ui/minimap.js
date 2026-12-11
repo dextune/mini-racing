@@ -1,15 +1,18 @@
 /**
- * Offscreen-Cached Stage Minimap (blits static track image + 5 car dots at 20 Hz!)
+ * Offscreen-Cached Stage Minimap (blits static track image + active fleet dots at 20 Hz!)
+ * Supports dynamic live fleet swapping via `setFleet(newFleet)`.
  */
 window.MRC = window.MRC || {};
 
 (function (MRC) {
   'use strict';
 
-  function createMinimap(canvasEl, track, fleet, onJumpToU) {
+  function createMinimap(canvasEl, track, initialFleet, onJumpToU) {
     const ctx = canvasEl.getContext('2d');
     const { trackCurve } = track;
     const { makeCanvas } = MRC.Math;
+
+    let fleet = initialFleet || [];
 
     const miniPts = [];
     for (let i = 0; i <= 140; i++) {
@@ -31,6 +34,11 @@ window.MRC = window.MRC || {};
     bgCtx.closePath();
     bgCtx.stroke();
 
+    function setFleet(newFleet) {
+      fleet = newFleet || [];
+      accum = 0.1;
+    }
+
     let accum = 0.1;
     function draw(states, dt) {
       accum += (dt || 0.016);
@@ -38,8 +46,10 @@ window.MRC = window.MRC || {};
       accum = 0;
       ctx.clearRect(0, 0, 156, 156);
       ctx.drawImage(bgCanvas, 0, 0);
-      for (let i = 0; i < fleet.length; i++) {
+      const len = Math.min(fleet.length, states ? states.length : 0);
+      for (let i = 0; i < len; i++) {
         const st = states[i];
+        if (!st || !st.pos) continue;
         ctx.fillStyle = fleet[i].color;
         ctx.beginPath();
         ctx.arc(78 + st.pos.x * 0.88, 78 + st.pos.z * 0.88, i < 2 ? 4.2 : 3.2, 0, Math.PI * 2);
@@ -58,7 +68,7 @@ window.MRC = window.MRC || {};
       if (onJumpToU) onJumpToU(bestU);
     });
 
-    return { draw };
+    return { draw, setFleet };
   }
 
   MRC.Minimap = { createMinimap };

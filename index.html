@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mini Racing — 3D Drift Diorama</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" />
   <link rel="stylesheet" href="css/tokens.css" />
   <link rel="stylesheet" href="css/hud.css" />
+  <link rel="stylesheet" href="css/lobby.css" />
 </head>
 <body>
   <header class="top-panel-bar" id="top-panel-bar">
@@ -32,6 +33,7 @@
       </div>
       <div class="dock-divider"></div>
       <div class="dock-group">
+        <button class="dock-btn" id="btn-garage" type="button">GARAGE</button>
         <button class="dock-btn" id="btn-play" type="button">PAUSE</button>
         <button class="dock-btn" id="btn-focus" type="button">CAM: PACK</button>
         <button class="dock-btn" id="btn-speed" type="button">1.0x</button>
@@ -59,12 +61,108 @@
 
   <div class="hint-pill" id="hint-pill">DRAG: ORBIT &middot; RIGHT-CLICK / WASD: MOVE &middot; MAP: JUMP</div>
 
+  <!-- AAA Vehicle Selection Garage Lobby Overlay -->
+  <section class="vehicle-lobby" id="vehicle-lobby" role="dialog" aria-modal="true" aria-label="Vehicle Selection Garage">
+    <div class="lobby-shell">
+      <div class="lobby-header">
+        <div class="lobby-header-top">
+          <div class="lobby-brand">
+            <h1 class="lobby-title">MINI RACING</h1>
+            <span class="lobby-subtitle" id="lobby-subtitle">SPECIAL GARAGE · 56 VEHICLES</span>
+          </div>
+          <div class="lobby-search-wrap">
+            <svg class="lobby-search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2" />
+              <path d="M13.8 13.8L18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            <input type="search" id="lobby-search" class="lobby-search" placeholder="차량 검색 (굴삭기, 뻥튀기, 붕어빵...)" autocomplete="off" />
+          </div>
+        </div>
+        <div class="lobby-cats" id="lobby-cats" role="tablist" aria-label="Vehicle Categories"></div>
+      </div>
+
+      <div class="lobby-body">
+        <div class="lobby-grid-pane">
+          <div class="lobby-grid-meta">
+            <span id="lobby-grid-count">SHOWING <strong>56</strong> / 56 VEHICLES</span>
+            <span>클릭하여 출전 슬롯 추가/해제 · 최대 5대</span>
+          </div>
+          <div class="lobby-grid" id="lobby-grid"></div>
+        </div>
+
+        <aside class="lobby-inspector" id="lobby-inspector" aria-label="Vehicle Showcase and Specs">
+          <div class="inspector-stage">
+            <canvas id="lobby-preview-canvas" width="344" height="184"></canvas>
+            <div class="inspector-stage-overlay">
+              <span class="v-badge badge-special" id="inspect-badge">SPECIAL</span>
+              <span class="inspector-stage-slot" id="inspect-slot-tag">P1</span>
+            </div>
+            <div class="inspector-turntable-label">LIVE 3D SHOWROOM · 360°</div>
+          </div>
+
+          <div class="inspector-head">
+            <div class="inspector-name-row">
+              <span class="inspector-swatch" id="inspect-swatch"></span>
+              <h2 class="inspector-name-kr" id="inspect-name-kr">—</h2>
+            </div>
+            <div class="inspector-name-en" id="inspect-name-en">—</div>
+            <p class="inspector-tagline" id="inspect-tagline">—</p>
+          </div>
+
+          <div class="inspector-stats">
+            <div class="stat-row">
+              <span class="stat-label">SPEED</span>
+              <div class="stat-track"><div class="stat-fill speed" id="stat-bar-speed"></div></div>
+              <span class="stat-val" id="stat-val-speed">0</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">DRIFT</span>
+              <div class="stat-track"><div class="stat-fill drift" id="stat-bar-drift"></div></div>
+              <span class="stat-val" id="stat-val-drift">0</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">WEIGHT</span>
+              <div class="stat-track"><div class="stat-fill weight" id="stat-bar-weight"></div></div>
+              <span class="stat-val" id="stat-val-weight">0</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">CHAOS</span>
+              <div class="stat-track"><div class="stat-fill chaos" id="stat-bar-chaos"></div></div>
+              <span class="stat-val" id="stat-val-chaos">0</span>
+            </div>
+          </div>
+
+          <button type="button" class="btn-inspect-toggle" id="btn-inspect-toggle">+ 출전 슬롯에 추가</button>
+        </aside>
+      </div>
+
+      <footer class="lobby-dock" id="lobby-dock">
+        <div class="dock-top-row">
+          <div class="dock-title-group">
+            <span class="dock-title">STARTING GRID</span>
+            <span class="dock-counter ready" id="lobby-counter">5 / 5 READY</span>
+          </div>
+          <div class="dock-presets" id="lobby-presets">
+            <button type="button" class="dock-util-btn" id="btn-lobby-random">랜덤 5대</button>
+            <button type="button" class="dock-util-btn danger" id="btn-lobby-clear">비우기</button>
+          </div>
+        </div>
+        <div class="dock-bottom-row">
+          <div class="lobby-slots" id="lobby-slots"></div>
+          <button type="button" class="btn-start-race" id="btn-start-race">START RACE (5/5) ▶</button>
+        </div>
+      </footer>
+    </div>
+    <div class="lobby-toast" id="lobby-toast" role="status" aria-live="polite"></div>
+  </section>
+
   <!-- External 3D Runtime -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 
-  <!-- Commonized 27-Module Scale-Proof Drift Engine -->
+  <!-- Commonized Scale-Proof Drift Engine -->
   <script defer src="js/core/math.js"></script>
+  <script defer src="js/core/vehicleCatalog.js"></script>
   <script defer src="js/core/config.js"></script>
   <script defer src="js/core/registry.js"></script>
   <script defer src="js/core/budget.js"></script>
@@ -80,6 +178,7 @@
   <script defer src="js/world/districts.js"></script>
   <script defer src="js/world/environment.js"></script>
   <script defer src="js/entities/wheelRig.js"></script>
+  <script defer src="js/entities/specialVehicleBuilder.js"></script>
   <script defer src="js/entities/vehicles.js"></script>
   <script defer src="js/world/setpieces.js"></script>
   <script defer src="js/world/streetFurniture.js"></script>
@@ -90,6 +189,7 @@
   <script defer src="js/systems/physics.js"></script>
   <script defer src="js/ui/minimap.js"></script>
   <script defer src="js/ui/hud.js"></script>
+  <script defer src="js/ui/lobby.js"></script>
   <script defer src="js/main.js"></script>
 </body>
 </html>

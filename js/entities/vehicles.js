@@ -1,12 +1,13 @@
 /**
- * Schema-Driven 7-Vehicle Fleet Factory & Unified Single-Draw-Call GPU Particle Pools:
- * - Zero duplicated wheel/headbeam/shadow/booster code across all 7 vehicles!
- * - Builds all 7 Hero Vehicles (`FOOD TRUCK`, `YELLOW GT`, `BLUE HATCH`, `PICKUP`, `AE86 COUPE`,
- *   `POJANGMACHA` street-food rear-car, and `POWER TILLER` with articulated cargo trailer).
+ * Schema-Driven Dynamic 56-Vehicle Fleet Factory & Unified Single-Draw-Call GPU Particle Pools:
+ * - Zero duplicated wheel/headbeam/shadow/booster code across all 56 vehicles!
+ * - Dynamically spawns any 5-car lineup (`spawnFleet(selectedKeys)`) on a crisp staggered grid,
+ *   routing GLB vehicles to fallback+hydration and all 49 special vehicles to `MRC.SpecialVehicleBuilder`.
+ * - Cleanly despawns fleets (`despawnFleet(fleet)`) without disposing shared `MRC.Registry` or `MAT` resources.
  * - Unified Ring-Buffer GPU Particle Systems:
  *   1. Volumetric Thermal/Nitro Exhaust Fire (`firePoints`) + Embers (`embPoints`)
- *   2. Multi-Mode Vapor/Smoke Pool (`smokePoints`): Tire Smoke, Gravel Dust, Pojangmacha Broth Steam,
- *      Chaff Harvest Dust, & Power Tiller Single-Cylinder Diesel Stack Puffs!
+ *   2. Multi-Mode Vapor/Smoke Pool (`smokePoints`): Tire Smoke, Gravel Dust, Street-Food Steam,
+ *      Chaff Harvest Dust, & Diesel Stack Puffs!
  *   3. Instanced Collision Sparks (`sparkInst`)
  */
 window.MRC = window.MRC || {};
@@ -14,12 +15,22 @@ window.MRC = window.MRC || {};
 (function (MRC) {
   'use strict';
 
+  const DEFAULT_WHEELS = [
+    { x:  0.44, y: 0.125, z:  0.34, r: 0.125, w: 0.092, steer: true,  style: 'rally_alloy', rim: 'rimSilver' },
+    { x:  0.44, y: 0.125, z: -0.34, r: 0.125, w: 0.092, steer: true,  style: 'rally_alloy', rim: 'rimSilver' },
+    { x: -0.42, y: 0.125, z:  0.34, r: 0.125, w: 0.092, steer: false, style: 'rally_alloy', rim: 'rimSilver' },
+    { x: -0.42, y: 0.125, z: -0.34, r: 0.125, w: 0.092, steer: false, style: 'rally_alloy', rim: 'rimSilver' }
+  ];
+
   function createVehicleSystem(engine, MAT, createNormalMapFromHeight) {
     const { scene } = engine;
     const { fbm2D, clamp, makeCanvas, releaseCanvasOnUpload, enableShadows } = MRC.Math;
-    const { VEHICLE_SCHEMAS } = MRC.Config;
     const P = MRC.Primitives;
     const wheelFactory = MRC.WheelRig.createWheelRigFactory(engine, MAT, createNormalMapFromHeight);
+
+    if (MRC.SpecialVehicleBuilder && typeof MRC.SpecialVehicleBuilder.setSharedWheelFactory === 'function') {
+      MRC.SpecialVehicleBuilder.setSharedWheelFactory(wheelFactory);
+    }
 
     // =========================================================================
     // 1. UNIFIED SINGLE-DRAW-CALL GPU EXHAUST FIRE, EMBER, SMOKE/STEAM/DIESEL & SPARK POOLS
@@ -101,7 +112,7 @@ window.MRC = window.MRC || {};
     embPoints.frustumCulled = false; embPoints.userData.dynamic = true;
 
     // Multi-mode Smoke/Dust/Steam/Diesel/Chaff Ring-Buffer Pool:
-    // kind: 0 = tire smoke, 1 = gravel dust, 2 = pojangmacha steam, 3 = diesel stack puff, 4 = golden wheat chaff
+    // kind: 0 = tire smoke, 1 = gravel dust, 2 = street-food steam, 3 = diesel stack puff, 4 = golden wheat chaff
     const smokePosArr = new Float32Array(SMOKE_CNT * 3), smokeColArr = new Float32Array(SMOKE_CNT * 3), smokeState = [];
     for (let i = 0; i < SMOKE_CNT; i++) {
       smokePosArr[i * 3 + 1] = -999;
@@ -253,15 +264,15 @@ window.MRC = window.MRC || {};
         }
         smokePosArr[b] += sp.vx * dt; smokePosArr[b + 1] += sp.vy * dt; smokePosArr[b + 2] += sp.vz * dt;
         const fade = 1 - sp.life;
-        if (sp.kind === 1) { // gravel dust
+        if (sp.kind === 1) {
           smokeColArr[b] = 0.74 * fade; smokeColArr[b + 1] = 0.60 * fade; smokeColArr[b + 2] = 0.42 * fade;
-        } else if (sp.kind === 2) { // hot white street-food steam
+        } else if (sp.kind === 2) {
           smokeColArr[b] = 0.97 * fade; smokeColArr[b + 1] = 0.96 * fade; smokeColArr[b + 2] = 0.94 * fade;
-        } else if (sp.kind === 3) { // dark single-cylinder diesel exhaust puff
+        } else if (sp.kind === 3) {
           smokeColArr[b] = 0.24 * fade; smokeColArr[b + 1] = 0.25 * fade; smokeColArr[b + 2] = 0.28 * fade;
-        } else if (sp.kind === 4) { // golden wheat harvest chaff
+        } else if (sp.kind === 4) {
           smokeColArr[b] = 0.86 * fade; smokeColArr[b + 1] = 0.74 * fade; smokeColArr[b + 2] = 0.36 * fade;
-        } else { // tire drift smoke
+        } else {
           smokeColArr[b] = 0.91 * fade; smokeColArr[b + 1] = 0.90 * fade; smokeColArr[b + 2] = 0.88 * fade;
         }
       }
@@ -317,32 +328,30 @@ window.MRC = window.MRC || {};
     // =========================================================================
     function populateFallbackShell(key, body) {
       if (key === 'pojangmacha') {
-        // Korean Street-Food Pojangmacha Rear-Car Fallback Shell
         body.add(
           P.box(1.18, 0.08, 0.66, MAT.ironDark, [-0.04, 0.22, 0]),
           P.box(1.10, 0.36, 0.62, MAT.chrome, [-0.04, 0.42, 0]),
-          P.box(0.38, 0.04, 0.26, MAT.toriiRed, [0.16, 0.61, -0.08]), // spicy tteokbokki pan
-          P.box(0.36, 0.04, 0.24, MAT.hay, [-0.16, 0.61, -0.08]),     // eomuk broth vat
-          P.cyl(0.08, 0.08, 0.28, 10, MAT.steelBridge, [0.46, 0.36, 0.20]), // LPG tank
-          P.box(1.26, 0.08, 0.78, MAT.pojangTarp, [0.0, 0.90, 0]),    // vermilion-orange tarpaulin canopy
+          P.box(0.38, 0.04, 0.26, MAT.toriiRed, [0.16, 0.61, -0.08]),
+          P.box(0.36, 0.04, 0.24, MAT.hay, [-0.16, 0.61, -0.08]),
+          P.cyl(0.08, 0.08, 0.28, 10, MAT.steelBridge, [0.46, 0.36, 0.20]),
+          P.box(1.26, 0.08, 0.78, MAT.pojangTarp, [0.0, 0.90, 0]),
           P.box(1.28, 0.14, 0.80, MAT.pojangTarp, [0.0, 0.82, 0]),
-          P.sphere(0.05, 8, 6, MAT.warmWindow, [0.12, 0.78, 0])       // warm hanging street bulb
+          P.sphere(0.05, 8, 6, MAT.warmWindow, [0.12, 0.78, 0])
         );
         [[-0.54, -0.32], [0.54, -0.32], [-0.54, 0.32], [0.54, 0.32]].forEach(function (c) {
           body.add(P.cyl(0.015, 0.015, 0.66, 6, MAT.chrome, [c[0], 0.56, c[1]]));
         });
       } else if (key === 'tiller') {
-        // Korean Countryside Diesel Power Tiller + Articulated Cargo Trailer Fallback Shell
         body.add(
-          P.box(0.56, 0.32, 0.36, MAT.tractorRed, [0.52, 0.32, 0]),   // diesel engine cowling
-          P.cyl(0.13, 0.13, 0.05, 14, MAT.plaster, [0.54, 0.29, 0.19], [Math.PI / 2, 0, 0]), // flywheel
-          P.cyl(0.025, 0.03, 0.48, 8, MAT.ironDark, [0.66, 0.62, -0.13]), // vertical exhaust stack
-          P.box(0.06, 0.09, 0.14, MAT.headlight, [0.82, 0.36, 0]),    // classic front headlamp
-          P.cyl(0.016, 0.016, 0.68, 6, MAT.ironDark, [0.16, 0.48, 0.18], [0, 0, 0.35]), // handlebar R
-          P.cyl(0.016, 0.016, 0.68, 6, MAT.ironDark, [0.16, 0.48, -0.18], [0, 0, 0.35]),// handlebar L
-          P.box(0.86, 0.28, 0.68, MAT.tillerBlueBed, [-0.48, 0.32, 0]), // cargo trailer bed
-          P.box(0.20, 0.12, 0.56, MAT.woodDark, [-0.10, 0.48, 0]),      // driver bench seat
-          P.box(0.32, 0.16, 0.24, MAT.hay, [-0.52, 0.48, 0.10])         // rice sacks
+          P.box(0.56, 0.32, 0.36, MAT.tractorRed, [0.52, 0.32, 0]),
+          P.cyl(0.13, 0.13, 0.05, 14, MAT.plaster, [0.54, 0.29, 0.19], [Math.PI / 2, 0, 0]),
+          P.cyl(0.025, 0.03, 0.48, 8, MAT.ironDark, [0.66, 0.62, -0.13]),
+          P.box(0.06, 0.09, 0.14, MAT.headlight, [0.82, 0.36, 0]),
+          P.cyl(0.016, 0.016, 0.68, 6, MAT.ironDark, [0.16, 0.48, 0.18], [0, 0, 0.35]),
+          P.cyl(0.016, 0.016, 0.68, 6, MAT.ironDark, [0.16, 0.48, -0.18], [0, 0, 0.35]),
+          P.box(0.86, 0.28, 0.68, MAT.tillerBlueBed, [-0.48, 0.32, 0]),
+          P.box(0.20, 0.12, 0.56, MAT.woodDark, [-0.10, 0.48, 0]),
+          P.box(0.32, 0.16, 0.24, MAT.hay, [-0.52, 0.48, 0.10])
         );
       } else {
         const paintMap = {
@@ -358,20 +367,29 @@ window.MRC = window.MRC || {};
     }
 
     // =========================================================================
-    // 3. UNIFIED DATA-DRIVEN VEHICLE BUILDER (1 Factory for All 7 Hero Vehicles!)
+    // 3. UNIFIED DATA-DRIVEN VEHICLE BUILDER (GLB + 49 Procedural Special Vehicles!)
     // =========================================================================
     function buildVehicleFromSchema(schema) {
       const car = new THREE.Group();
       const body = new THREE.Group();
       const modelSlot = new THREE.Group();
-      MRC.Batcher.mergeGroupByMaterial(modelSlot, null, engine.bindEnvReflection);
       body.add(modelSlot);
       car.add(body);
 
-      populateFallbackShell(schema.key, modelSlot);
+      const hasGlb = Boolean(schema.glbKey && MRC.Config.MODEL_PATHS[schema.glbKey]);
+      let specialNodes = null;
+
+      if (hasGlb) {
+        populateFallbackShell(schema.glbKey, modelSlot);
+      } else if (MRC.SpecialVehicleBuilder && typeof MRC.SpecialVehicleBuilder.buildVehicleBody === 'function') {
+        specialNodes = MRC.SpecialVehicleBuilder.buildVehicleBody(schema, modelSlot, engine, MAT);
+      } else {
+        populateFallbackShell(schema.key, modelSlot);
+      }
 
       // Weather-reactive dual/single ground headlight beam decals
-      schema.headBeams.forEach(function (hb) {
+      const headBeams = Array.isArray(schema.headBeams) ? schema.headBeams : [[1.45, 0.24], [1.45, -0.24]];
+      headBeams.forEach(function (hb) {
         const beam = new THREE.Mesh(MRC.Registry.planeGeo(1.45, 0.42, true), MAT.headBeam);
         beam.position.set(hb[0], 0.03, hb[1]);
         beam.userData.keepOnHydrate = true;
@@ -379,7 +397,8 @@ window.MRC = window.MRC || {};
       });
 
       // Dual-layer Contact Ambient Occlusion chassis shadow
-      const sh = wheelFactory.createChassisContactAO(schema.aoSize[0], schema.aoSize[1], schema.aoSize[2]);
+      const aoSize = Array.isArray(schema.aoSize) ? schema.aoSize : [1.84, 1.08, 0.0];
+      const sh = wheelFactory.createChassisContactAO(aoSize[0], aoSize[1], aoSize[2]);
       car.add(sh);
 
       let backfireMesh = null;
@@ -390,17 +409,19 @@ window.MRC = window.MRC || {};
         body.add(backfireMesh);
       }
 
-      // Build all 4 mechanical wheel corners (non-spinning calipers + inward suspension links + tire AO!)
+      // Build mechanical wheel corners
       const frontPivots = [], wheels = [], trailerWheelKnuckles = [];
-      schema.wheels.forEach(function (ws) {
+      const wheelList = Array.isArray(schema.wheels) && schema.wheels.length ? schema.wheels : DEFAULT_WHEELS;
+      wheelList.forEach(function (ws) {
         const rig = wheelFactory.buildWheelCorner(ws, MAT);
+        rig.knuckle.userData.origSpec = ws;
         car.add(rig.knuckle);
         wheels.push(rig.spinHub);
         if (ws.steer) frontPivots.push(rig.knuckle);
         if (ws.onTrailer) trailerWheelKnuckles.push(rig.knuckle);
       });
 
-      // Warm under-canopy street-food glow pool for Pojangmacha!
+      // Warm under-canopy street-food glow pool for Pojangmacha
       if (schema.key === 'pojangmacha') {
         const pojangGlow = MRC.Batcher.createGlowPool(0xFF9D3B, 1.95, 1.65, false);
         pojangGlow.position.set(0.0, 0.025, 0.0);
@@ -408,7 +429,8 @@ window.MRC = window.MRC || {};
         body.add(pojangGlow);
       }
 
-      const boostFlame = attachBoostFlame(body, schema.boostAnchor, schema.boostUpward);
+      const boostAnchor = Array.isArray(schema.boostAnchor) ? schema.boostAnchor : [-0.74, 0.14, 0.14];
+      const boostFlame = attachBoostFlame(body, boostAnchor, schema.boostUpward);
       boostFlame.group.userData.keepOnHydrate = true;
 
       car.userData.dynamic = true;
@@ -424,6 +446,7 @@ window.MRC = window.MRC || {};
         trailerWheelKnuckles: trailerWheelKnuckles,
         backfireMesh: backfireMesh,
         boostFlame: boostFlame,
+        specialNodes: specialNodes,
         // Animated sub-node hooks hydrated by assetLoader.js:
         flywheelNode: null,
         trailerPivotNode: null,
@@ -431,26 +454,61 @@ window.MRC = window.MRC || {};
       };
     }
 
-    function spawnFleet() {
-      return VEHICLE_SCHEMAS.map(function (sc) {
+    function lookupSchemaByKey(k) {
+      if (MRC.VehicleCatalog && typeof MRC.VehicleCatalog.getByKey === 'function') {
+        const found = MRC.VehicleCatalog.getByKey(k);
+        if (found) return found;
+      }
+      const list = MRC.Config.VEHICLE_SCHEMAS || [];
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].key === k) return list[i];
+      }
+      return null;
+    }
+
+    function spawnFleet(selectedKeys) {
+      let keys;
+      if (Array.isArray(selectedKeys) && selectedKeys.length > 0) {
+        keys = selectedKeys;
+      } else if (MRC.VehicleCatalog && Array.isArray(MRC.VehicleCatalog.DEFAULT_LINEUP) && MRC.VehicleCatalog.DEFAULT_LINEUP.length > 0) {
+        keys = MRC.VehicleCatalog.DEFAULT_LINEUP;
+      } else {
+        keys = (MRC.Config.VEHICLE_SCHEMAS || []).slice(0, 5).map(function (s) { return s.key; });
+      }
+
+      const schemas = [];
+      for (let i = 0; i < keys.length; i++) {
+        const sc = lookupSchemaByKey(keys[i]);
+        if (sc) schemas.push(sc);
+      }
+      if (!schemas.length) {
+        const fb = (MRC.Config.VEHICLE_SCHEMAS || []).slice(0, 5);
+        for (let i = 0; i < fb.length; i++) schemas.push(fb[i]);
+      }
+
+      return schemas.map(function (sc, i) {
+        const startDist = 16.0 - i * 3.1;
+        const latBase = (i % 2 === 0 ? 0.78 : -0.78);
+        const targetLo = sc.targetLo || 11.6;
+        const targetHi = sc.targetHi || 19.2;
         return {
           name: sc.name,
           color: sc.color,
           key: sc.key,
           schema: sc,
           obj: buildVehicleFromSchema(sc),
-          latBase: sc.latBase,
-          aggro: sc.aggro,
+          latBase: latBase,
+          aggro: Boolean(sc.aggro),
           dyn: {
             slip: 0, slipVel: 0,
-            latCur: sc.latBase, latVel: 0, jolt: 0,
-            totalDist: sc.startDist,
-            speed: sc.baseSpeed,
-            targetSpeed: (sc.targetLo + sc.targetHi) * 0.5,
+            latCur: latBase, latVel: 0, jolt: 0,
+            totalDist: startDist,
+            speed: sc.baseSpeed || 14.6,
+            targetSpeed: (targetLo + targetHi) * 0.5,
             timer: 1.0 + Math.random() * 1.6,
-            accel: sc.accel,
-            overtakeLat: sc.latBase,
-            hermiteP0: sc.latBase, hermiteP1: sc.latBase, hermiteT: 1.0,
+            accel: sc.accel || 5.6,
+            overtakeLat: latBase,
+            hermiteP0: latBase, hermiteP1: latBase, hermiteT: 1.0,
             boostType: null, boostTimer: 0,
             u: 0.0,
             trailerYaw: 0, trailerYawVel: 0,
@@ -461,9 +519,27 @@ window.MRC = window.MRC || {};
       });
     }
 
+    function despawnFleet(fleet) {
+      if (!Array.isArray(fleet)) return;
+      for (let i = 0; i < fleet.length; i++) {
+        const entry = fleet[i];
+        if (!entry || !entry.obj || !entry.obj.root) continue;
+        const root = entry.obj.root;
+        if (root.parent) root.parent.remove(root);
+        // Dispose ONLY vehicle-owned merged BufferGeometries; never touch shared Registry or MAT!
+        root.traverse(function (node) {
+          if (node.isMesh && node.geometry && node.geometry.userData && node.geometry.userData.ownedByVehicle) {
+            node.geometry.dispose();
+          }
+        });
+      }
+    }
+
     return {
       createProDriftWheel: wheelFactory.createProDriftWheel,
+      buildVehicleFromSchema,
       spawnFleet,
+      despawnFleet,
       spawnRealExhaustFire, updateRealExhaustFire,
       initFX, spawnWallSparks, spawnDriftParticle, spawnVaporPuff, updateVehicleFX
     };

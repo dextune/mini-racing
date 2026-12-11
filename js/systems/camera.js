@@ -5,19 +5,20 @@
  *   while locking gaze continuously on the target vehicle.
  * - True camera-position terrain collision floor clamp (`getWorldTerrainHeight(camX, camZ) + 1.15m`)
  *   in ALL 5 camera modes so the lens never clips underground on `S5 SUMMIT` mountain slopes!
- * - Cycles `CAM: PACK` + all 7 Hero Vehicles (`FOOD TRUCK` .. `POJANGMACHA` .. `POWER TILLER`).
+ * - Supports dynamic live fleet swapping via `setFleet(newFleet)`.
  */
 window.MRC = window.MRC || {};
 
 (function (MRC) {
   'use strict';
 
-  function createCameraSystem(engine, track, fleet) {
+  function createCameraSystem(engine, track, initialFleet) {
     const { camera, renderer, SCRATCH } = engine;
     const { clamp, lerp, angleWrap } = MRC.Math;
     const { DRONE_VIEWPOINTS } = MRC.Config;
     const { sampleTrack, getWorldTerrainHeight } = track;
 
+    let fleet = initialFleet || [];
     let activeView = 'follow', focusIdx = -1;
     const camState = {
       theta: 0.72, phi: 1.15, dist: 11.8, target: new THREE.Vector3(-42, 1.5, 28),
@@ -30,6 +31,14 @@ window.MRC = window.MRC || {};
       targetDist: 5.8, targetHeight: 1.85, targetRelAng: Math.PI, targetFov: 37,
       anchorYaw: 0, carIdx: 0, prevCarIdx: 0, carBlend: 1.0, timer: 0, dur: 5.5
     };
+
+    function setFleet(newFleet) {
+      fleet = newFleet || [];
+      focusIdx = -1;
+      physDrone.carIdx = 0;
+      physDrone.prevCarIdx = 0;
+      physDrone.carBlend = 1.0;
+    }
 
     function initPhysDroneFromCamera() {
       const dx = camera.position.x - camState.target.x;
@@ -116,6 +125,10 @@ window.MRC = window.MRC || {};
     }
 
     function cycleFocus() {
+      if (!fleet.length) {
+        focusIdx = -1;
+        return 'CAM: PACK';
+      }
       focusIdx = focusIdx >= fleet.length - 1 ? -1 : focusIdx + 1;
       if (focusIdx !== -1 && activeView === 'drone') {
         physDrone.prevCarIdx = physDrone.carIdx;
@@ -129,17 +142,22 @@ window.MRC = window.MRC || {};
     function getFocusIndex() { return focusIdx; }
 
     function update(dt, states, ranked) {
-      const moveSpd = 26 * dt;
-      const forward = SCRATCH.v0; camera.getWorldDirection(forward); forward.y = 0; forward.normalize();
-      const rightV = SCRATCH.v1.crossVectors(forward, SCRATCH.up).normalize();
-      let movedFree = false;
-      if (keys['KeyW'] || keys['ArrowUp'])    { camState.tTarget.addScaledVector(forward, moveSpd); movedFree = true; }
-      if (keys['KeyS'] || keys['ArrowDown'])  { camState.tTarget.addScaledVector(forward, -moveSpd); movedFree = true; }
-      if (keys['KeyD'] || keys['ArrowRight']) { camState.tTarget.addScaledVector(rightV, moveSpd); movedFree = true; }
-      if (keys['KeyA'] || keys['ArrowLeft'])  { camState.tTarget.addScaledVector(rightV, -moveSpd); movedFree = true; }
-      if (movedFree && activeView !== 'free') setView('free');
+      const lobbyOpen = document.body && document.body.classList && document.body.classList.contains('lobby-open');
+      if (!lobbyOpen) {
+        const moveSpd = 26 * dt;
+        const forward = SCRATCH.v0; camera.getWorldDirection(forward); forward.y = 0; forward.normalize();
+        const rightV = SCRATCH.v1.crossVectors(forward, SCRATCH.up).normalize();
+        let movedFree = false;
+        if (keys['KeyW'] || keys['ArrowUp'])    { camState.tTarget.addScaledVector(forward, moveSpd); movedFree = true; }
+        if (keys['KeyS'] || keys['ArrowDown'])  { camState.tTarget.addScaledVector(forward, -moveSpd); movedFree = true; }
+        if (keys['KeyD'] || keys['ArrowRight']) { camState.tTarget.addScaledVector(rightV, moveSpd); movedFree = true; }
+        if (keys['KeyA'] || keys['ArrowLeft'])  { camState.tTarget.addScaledVector(rightV, -moveSpd); movedFree = true; }
+        if (movedFree && activeView !== 'free') setView('free');
+      }
 
-      const focusEntry = focusIdx === -1 ? ranked[1] : { idx: focusIdx, f: fleet[focusIdx], st: states[focusIdx] };
+      if (focusIdx >= fleet.length) focusIdx = -1;
+      const safeRanked1 = ranked[Math.min(1, ranked.length - 1)] || ranked[0];
+      const focusEntry = focusIdx === -1 ? safeRanked1 : { idx: focusIdx, f: fleet[focusIdx], st: states[focusIdx] };
       const focusSt = focusEntry.st;
 
       if (activeView === 'drone') {
@@ -198,7 +216,9 @@ window.MRC = window.MRC || {};
         physDrone.initialized = false;
         if (activeView === 'follow' || activeView === 'bumper' || activeView === 'heli') {
           if (focusIdx === -1) {
-            const p0 = ranked[0].st.pos, p1 = ranked[1].st.pos, p2 = ranked[2].st.pos;
+            const p0 = ranked[0].st.pos;
+            const p1 = (ranked[1] || ranked[0]).st.pos;
+            const p2 = (ranked[2] || ranked[1] || ranked[0]).st.pos;
             camState.tTarget.set(
               p0.x * 0.40 + p1.x * 0.38 + p2.x * 0.22,
               p0.y * 0.40 + p1.y * 0.38 + p2.y * 0.22 + 0.62,
@@ -244,7 +264,7 @@ window.MRC = window.MRC || {};
       return focusEntry;
     }
 
-    return { setView, cycleFocus, getFocusIndex, update, camState };
+    return { setView, cycleFocus, getFocusIndex, setFleet, update, camState };
   }
 
   MRC.Camera = { createCameraSystem };

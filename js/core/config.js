@@ -2,7 +2,8 @@
  * Unified Configuration & Data-Driven Schemas:
  * - Track Spline Waypoints, Sectors, Weather Moods, & 6-Viewpoint Drone Presets
  * - All 19 Binary Blender 3.4.1 GLB Asset Paths
- * - Declarative Schemas for all 7 Hero Vehicles (5 Rally Cars + Pojangmacha + Power Tiller)
+ * - Declarative Vehicle Schemas: uses full 56-vehicle `MRC.VehicleCatalog.CATALOG` when loaded,
+ *   with the original 7 Hero Vehicles as built-in fallback.
  */
 window.MRC = window.MRC || {};
 
@@ -50,7 +51,7 @@ window.MRC = window.MRC || {};
   const MODEL_PATHS = {
     truck:       'assets/models/kei_food_truck.glb',
     yellow:      'assets/models/jdm_yellow_sedan.glb',
-    hatch:         'assets/models/rally_blue_hatch.glb',
+    hatch:       'assets/models/rally_blue_hatch.glb',
     pickup:      'assets/models/crimson_pickup.glb',
     coupe:       'assets/models/panda_coupe.glb',
     pojangmacha: 'assets/models/pojangmacha_cart.glb',
@@ -70,12 +71,12 @@ window.MRC = window.MRC || {};
   };
 
   /**
-   * Unified Data-Driven Schema for all 7 Hero Vehicles
+   * Built-in Fallback Schema for the Original 7 Hero Vehicles
    * Local Three.js Vehicle Axes: +X = Forward, +Y = Up (Ground = 0), +Z = Right
    */
-  const VEHICLE_SCHEMAS = [
+  const FALLBACK_VEHICLE_SCHEMAS = [
     {
-      key: 'truck', name: 'FOOD TRUCK', color: '#58D6FF',
+      key: 'truck', glbKey: 'truck', name: 'FOOD TRUCK', color: '#58D6FF',
       latBase: 0.88, startDist: 18.2, baseSpeed: 13.9, targetLo: 11.4, targetHi: 18.6, accel: 5.3,
       aggro: false, driftGain: 0.96, rollGain: 0.16, engineVoice: 'inline',
       aoSize: [2.05, 1.20, 0.08], boostAnchor: [-0.75, 0.16, 0.14],
@@ -88,7 +89,7 @@ window.MRC = window.MRC || {};
       ]
     },
     {
-      key: 'yellow', name: 'YELLOW GT', color: '#E6B81A',
+      key: 'yellow', glbKey: 'yellow', name: 'YELLOW GT', color: '#E6B81A',
       latBase: -0.88, startDist: 15.4, baseSpeed: 15.3, targetLo: 12.2, targetHi: 19.6, accel: 5.9,
       aggro: true, driftGain: 1.08, rollGain: 0.12, engineVoice: 'sport',
       aoSize: [1.84, 1.06, 0.00], boostAnchor: [-0.78, 0.13, 0.16], hasBackfire: true,
@@ -101,7 +102,7 @@ window.MRC = window.MRC || {};
       ]
     },
     {
-      key: 'hatch', name: 'BLUE HATCH', color: '#3B8CFF',
+      key: 'hatch', glbKey: 'hatch', name: 'BLUE HATCH', color: '#3B8CFF',
       latBase: 0.72, startDist: 12.6, baseSpeed: 15.5, targetLo: 12.4, targetHi: 19.8, accel: 6.1,
       aggro: true, driftGain: 1.12, rollGain: 0.12, engineVoice: 'sport',
       aoSize: [1.72, 1.05, 0.04], boostAnchor: [-0.64, 0.13, 0.15], hasBackfire: true,
@@ -114,7 +115,7 @@ window.MRC = window.MRC || {};
       ]
     },
     {
-      key: 'pickup', name: 'PICKUP', color: '#E0483B',
+      key: 'pickup', glbKey: 'pickup', name: 'PICKUP', color: '#E0483B',
       latBase: -0.72, startDist: 9.8, baseSpeed: 14.5, targetLo: 11.6, targetHi: 19.0, accel: 5.4,
       aggro: false, driftGain: 1.02, rollGain: 0.14, engineVoice: 'inline',
       aoSize: [2.05, 1.16, -0.04], boostAnchor: [-0.88, 0.16, 0.18],
@@ -127,7 +128,7 @@ window.MRC = window.MRC || {};
       ]
     },
     {
-      key: 'coupe', name: 'AE86 COUPE', color: '#F2EFE6',
+      key: 'coupe', glbKey: 'coupe', name: 'AE86 COUPE', color: '#F2EFE6',
       latBase: 0.00, startDist: 7.0, baseSpeed: 15.6, targetLo: 12.4, targetHi: 19.9, accel: 6.0,
       aggro: true, driftGain: 1.20, rollGain: 0.13, engineVoice: 'sport',
       aoSize: [1.72, 1.00, 0.00], boostAnchor: [-0.68, 0.13, 0.16],
@@ -140,7 +141,7 @@ window.MRC = window.MRC || {};
       ]
     },
     {
-      key: 'pojangmacha', name: 'POJANGMACHA', color: '#FF7834',
+      key: 'pojangmacha', glbKey: 'pojangmacha', name: 'POJANGMACHA', color: '#FF7834',
       latBase: 0.82, startDist: 4.1, baseSpeed: 14.8, targetLo: 11.8, targetHi: 19.3, accel: 5.8,
       aggro: true, driftGain: 1.24, rollGain: 0.19, engineVoice: 'inline',
       aoSize: [1.74, 0.98, 0.02], boostAnchor: [-0.46, 0.13, 0.05],
@@ -154,7 +155,7 @@ window.MRC = window.MRC || {};
       ]
     },
     {
-      key: 'tiller', name: 'POWER TILLER', color: '#6CD448',
+      key: 'tiller', glbKey: 'tiller', name: 'POWER TILLER', color: '#6CD448',
       latBase: -0.82, startDist: 1.2, baseSpeed: 14.6, targetLo: 11.6, targetHi: 19.1, accel: 6.2,
       aggro: true, driftGain: 1.15, rollGain: 0.14, engineVoice: 'diesel',
       hasTrailer: true, kingpin: [0.1564, 0.1932, 0.0],
@@ -169,6 +170,10 @@ window.MRC = window.MRC || {};
       ]
     }
   ];
+
+  const VEHICLE_SCHEMAS = (MRC.VehicleCatalog && Array.isArray(MRC.VehicleCatalog.CATALOG) && MRC.VehicleCatalog.CATALOG.length)
+    ? MRC.VehicleCatalog.CATALOG
+    : FALLBACK_VEHICLE_SCHEMAS;
 
   MRC.Config = {
     ROAD_W, STAGE_WAYPOINTS, SECTORS, MOODS, DRONE_VIEWPOINTS, MODEL_PATHS, VEHICLE_SCHEMAS
