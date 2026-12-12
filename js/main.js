@@ -191,6 +191,7 @@
       streetFurniture.update(dt);
       lighting.update(dt, camSys.camState.target);
       MRC.Batcher.updateSpatialCulling(dt, engine.camera.position);
+      MRC.Batcher.updateScenery(engine.camera);
       engine.updateShadowFocus(camSys.camState.target, hud.sunOffset());
 
       hud.updateTelemetry(dt, focusEntry, sim.ranked);

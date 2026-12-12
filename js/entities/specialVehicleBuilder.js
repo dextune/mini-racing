@@ -1,7 +1,7 @@
 /**
  * Bespoke 3D Procedural Special Vehicle Builder (`MRC.SpecialVehicleBuilder`):
  * - Builds silhouette-distinct, immediately recognizable 3D procedural meshes for all
- *   49 non-GLB special vehicles across 6 categories (Street Food, Heavy Construction,
+ *   49 GLB stand-ins across 6 categories (Street Food, Heavy Construction,
  *   Rural/Agri, Emergency/Civic, Rare/Novelty, Rally/Motorsport).
  * - Local axes: +X = Forward, +Y = Up (Ground = 0), +Z = Right.
  * - Performance Budget Compliant:
@@ -1188,7 +1188,7 @@ window.MRC = window.MRC || {};
   /**
    * Instantiates ANY of the 56 vehicles (body + wheels + contact AO) cleanly for the 3D Garage Turntable.
    */
-  function buildPreviewMesh(schema, engine, MAT) {
+  function buildPreviewMesh(schema, engine, MAT, onReady) {
     const root = new THREE.Group();
     root.name = 'Preview_' + (schema ? schema.key : 'unknown');
     const body = new THREE.Group();
@@ -1197,20 +1197,22 @@ window.MRC = window.MRC || {};
     root.add(body);
 
     const glbKey = schema && schema.glbKey ? schema.glbKey : null;
-    if (glbKey) {
-      buildGlbFallbackBody(glbKey, modelSlot, MAT);
-      if (MRC.AssetLoader && typeof MRC.AssetLoader.hydratePreviewSlot === 'function') {
-        MRC.AssetLoader.hydratePreviewSlot(engine, glbKey, modelSlot);
+    const cached = MRC.AssetLoader.hasCachedWheels(glbKey);
+    if (!cached) {
+      if (SUPPORTED_KEYS.includes(schema.key)) {
+        buildVehicleBody(schema, modelSlot, engine, MAT);
+      } else {
+        buildGlbFallbackBody(schema.key, modelSlot, MAT);
       }
-    } else {
-      root.userData.specialNodes = buildVehicleBody(schema, modelSlot, engine, MAT);
     }
 
+    const runningGear = new THREE.Group();
+    root.add(runningGear);
     const wf = getOrCreateWheelFactory(engine, MAT);
-    const wheels = (schema && Array.isArray(schema.wheels)) ? schema.wheels : [];
+    const wheels = (!cached && schema && Array.isArray(schema.wheels)) ? schema.wheels : [];
     for (let i = 0; i < wheels.length; i++) {
       const rig = wf.buildWheelCorner(wheels[i], MAT);
-      root.add(rig.knuckle);
+      runningGear.add(rig.knuckle);
     }
 
     if (schema && schema.aoSize) {
@@ -1218,6 +1220,15 @@ window.MRC = window.MRC || {};
     }
 
     root.userData.modelSlot = modelSlot;
+    if (glbKey && MRC.AssetLoader) {
+      MRC.AssetLoader.hydratePreviewSlot(engine, glbKey, modelSlot, function (hasWheels) {
+        if (hasWheels) {
+          MRC.AssetLoader.disposeStandIn(runningGear);
+          runningGear.clear();
+        }
+        if (onReady) onReady(root);
+      });
+    }
     return root;
   }
 

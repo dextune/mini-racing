@@ -1,7 +1,7 @@
 /**
  * Unified Configuration & Data-Driven Schemas:
  * - Track Spline Waypoints, Sectors, Weather Moods, & 6-Viewpoint Drone Presets
- * - All 19 Binary Blender 3.4.1 GLB Asset Paths
+ * - Vehicle and scenery GLB paths
  * - Declarative Vehicle Schemas: uses full 56-vehicle `MRC.VehicleCatalog.CATALOG` when loaded,
  *   with the original 7 Hero Vehicles as built-in fallback.
  */
@@ -115,7 +115,7 @@ window.MRC = window.MRC || {};
       ]
     },
     {
-      key: 'pickup', glbKey: 'pickup', name: 'PICKUP', color: '#E0483B',
+      key: 'pickup', glbKey: 'pickup', name: 'CRIMSON PICKUP', color: '#E0483B',
       latBase: -0.72, startDist: 9.8, baseSpeed: 14.5, targetLo: 11.6, targetHi: 19.0, accel: 5.4,
       aggro: false, driftGain: 1.02, rollGain: 0.14, engineVoice: 'inline',
       aoSize: [2.05, 1.16, -0.04], boostAnchor: [-0.88, 0.16, 0.18],
@@ -141,7 +141,7 @@ window.MRC = window.MRC || {};
       ]
     },
     {
-      key: 'pojangmacha', glbKey: 'pojangmacha', name: 'POJANGMACHA', color: '#FF7834',
+      key: 'pojangmacha', glbKey: 'pojangmacha', name: 'STREET STALL', color: '#FF7834',
       latBase: 0.82, startDist: 4.1, baseSpeed: 14.8, targetLo: 11.8, targetHi: 19.3, accel: 5.8,
       aggro: true, driftGain: 1.24, rollGain: 0.19, engineVoice: 'inline',
       aoSize: [1.74, 0.98, 0.02], boostAnchor: [-0.46, 0.13, 0.05],
@@ -174,6 +174,12 @@ window.MRC = window.MRC || {};
   const VEHICLE_SCHEMAS = (MRC.VehicleCatalog && Array.isArray(MRC.VehicleCatalog.CATALOG) && MRC.VehicleCatalog.CATALOG.length)
     ? MRC.VehicleCatalog.CATALOG
     : FALLBACK_VEHICLE_SCHEMAS;
+
+  // Additional vehicles use the stable catalog key as their model filename.
+  VEHICLE_SCHEMAS.forEach(function (schema) {
+    const key = schema.glbKey;
+    if (key && !MODEL_PATHS[key]) MODEL_PATHS[key] = 'assets/models/' + key + '.glb';
+  });
 
   MRC.Config = {
     ROAD_W, STAGE_WAYPOINTS, SECTORS, MOODS, DRONE_VIEWPOINTS, MODEL_PATHS, VEHICLE_SCHEMAS

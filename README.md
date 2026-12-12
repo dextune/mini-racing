@@ -4,12 +4,12 @@
 
 <img src="assets/brc.png" alt="Mini Racing" width="100%" />
 
-<p><sub>Autonomous real-time 3D WebGL drift diorama demo featuring a 56-vehicle special roster and AAA 5-car selection garage lobby, built with Three.js r128 and Blender 3.4.1.</sub></p>
+<p><sub>Choose five of 56 miniature vehicles and follow their autonomous race through six countryside sectors.</sub></p>
 
 <p>
   <img src="https://img.shields.io/badge/type-3D_WebGL_Demo-1f2937?style=flat-square" alt="Type" />
   <img src="https://img.shields.io/badge/three.js-r128-111827?style=flat-square" alt="Three.js r128" />
-  <img src="https://img.shields.io/badge/blender-3.4.1_(19_GLB)-374151?style=flat-square" alt="Blender 3.4.1" />
+  <img src="https://img.shields.io/badge/models-68_GLB-374151?style=flat-square" alt="68 GLB assets" />
   <img src="https://img.shields.io/badge/roster-56_Special_Vehicles-2563eb?style=flat-square" alt="56 Special Vehicles" />
   <img src="https://img.shields.io/badge/target-60fps_(%E2%89%A4160_DC)-15803d?style=flat-square" alt="60fps Target" />
 </p>
@@ -33,9 +33,9 @@
 
 ## Overview
 
-**Mini Racing** is a real-time interactive 3D WebGL showcase — not a playable driving game.
+**Mini Racing** is a 3D WebGL demo built with Three.js r128. Search the English garage catalog, rotate a vehicle on the turntable, and select five vehicles for the starting grid. The AI handles driving. Use the broadcast cameras or jump along the circuit on the minimap. Open **Garage** during the race to change the lineup.
 
-At launch, you enter the **AAA 5-Car Selection Garage Lobby** to browse a **56-vehicle special roster** (49 procedural special vehicles + 7 Blender GLB hero vehicles), filter by category or keyword, inspect builds on an interactive 3D turntable, and assemble any 5-car racing grid. Once launched, your chosen 5 autonomous AI vehicles continuously drift and battle through a handcrafted 6-sector countryside loop while you observe the action with broadcast-style cameras, dynamic weather moods, optional procedural audio, a click-to-jump minimap, and instant mid-race fleet swapping via the `GARAGE` button. The entire project runs natively in the browser from **30 modular Vanilla JS files** with zero build tools and maintains a strict **60fps** (`<= 160` draw calls) frame budget.
+Every vehicle has its own GLB. The garage and the track load the same files and share a cache. The [standalone build](export/rc_drift_diorama.html) includes the renderer, all 56 vehicles and 12 scenery models for offline use.
 
 ---
 
@@ -54,48 +54,53 @@ At launch, you enter the **AAA 5-Car Selection Garage Lobby** to browse a **56-v
 
 | Area | Details |
 | :--- | :--- |
-| **AAA 5-Car Garage Lobby** | Start screen with live search, category pills, interactive 3D turntable inspector, 5-slot lineup dock, Randomize/Clear actions, and mid-race `GARAGE` fleet swap with zero draw-call leaks. |
-| **56-Vehicle Special Roster** | 49 procedural special vehicles (`specialVehicleBuilder.js`) + 7 Blender 3.4.1 GLB hero vehicles, each with bespoke silhouettes, animated attachments, tire smoke, gravel dust, and exhaust FX. |
-| **60fps Scale-Proof Rendering** | Static vertex-color merging and `InstancedMesh` consolidation (`<= 160` draw calls) with 0-FBO `FX: FAST` default rendering and 2-frame interleaved directional shadow updates. |
-| **Lazy Bloom & Auto-Governor** | Quarter-resolution `FX: ULTRA` bloom activates on demand and automatically steps back to `FX: FAST` below 56fps. |
-| **19 Blender 3.4.1 GLB Assets** | Asynchronous hydration of 7 hero vehicles, trees, rocks, livestock, train, helicopter, farm machinery, and festival props. |
-| **4 Atmosphere Moods & Audio** | Live switching between `DAYLIGHT`, `SUNSET`, `RAIN NIGHT` (wet tarmac reflections + rain), and `MIST`, paired with procedural Web Audio `inline`, `sport`, and `diesel` engine synthesis. |
+| **Garage** | Search by name, filter six categories, spin the preview, or randomize a five-vehicle lineup. |
+| **Moving parts** | Watch the excavator boom, mixer drum, combine reel, sweeper brushes, radar dish and other mechanisms move during a race. |
+| **Rendering** | The engine batches static geometry, culls distant props and updates directional shadows on alternate frames. Frame rate depends on hardware, camera and lineup. |
+| **Effects** | Use `FX: FAST` for direct rendering or `FX: ULTRA` for bloom. The engine can switch back to the faster preset under load. |
+| **Weather and sound** | Cycle through daylight, sunset, rain at night and mist. Enable synthesized engine sounds for inline, sport and diesel vehicles. |
 
 ---
 
 ## 56-Vehicle Special Roster
 
-All 56 vehicles are registered in [`js/core/vehicleCatalog.js`](js/core/vehicleCatalog.js) and run on the same autonomous spline/drift AI with animated wheel rigs, body roll, and custom sub-part animations.
+The [vehicle catalog](js/core/vehicleCatalog.js) defines the English names, descriptions, wheel positions and driving parameters. The [model registry](js/core/config.js) resolves each catalog entry to a unique file in [assets/models](assets/models).
 
-### Category Breakdown
+| Category | Total | New GLBs | Examples |
+| --- | ---: | ---: | --- |
+| Street Food | 10 | 8 | Takoyaki Van, Fish-Shaped Cakes, Coffee Tuk-Tuk |
+| Heavy | 10 | 10 | Excavator, Cement Mixer, Road Roller |
+| Farm | 9 | 8 | Combine, Milk Tanker, Logging Truck |
+| Civic | 10 | 10 | Street Sweeper, Ladder Truck, Crash Tender |
+| Rare | 10 | 10 | Lunar Rover, Duck Boat, Polar Snowcat |
+| Rally | 7 | 3 | Monster Truck, Dakar Truck, Formula Racer |
+| **Total** | **56** | **49** | |
 
-| Category | Count | Featured Vehicles |
-| :--- | :---: | :--- |
-| **GLB Hero Vehicles** | 7 | **Pojangmacha** (swinging lanterns &amp; cooking steam), **Power Tiller** (spinning flywheel &amp; articulated trailer), **Food Truck**, **Yellow GT**, **Blue Hatch**, **Pickup**, **AE86 Coupe** |
-| **Korean Street &amp; Specialty** | — | **Ppeongtwigi Truck** (puffed-rice cannon), **Bungeoppang Cart**, **Tteokbokki / Street Stalls**, and local neighborhood rides |
-| **Construction &amp; Heavy Machinery** | — | **Excavator** (articulated boom &amp; bucket), **Cement Mixer** (rotating drum), **Bulldozer**, **Dump Truck**, **Forklift**, **Road Roller**, **Crane** |
-| **Emergency &amp; Municipal** | — | **Fire Ladder Truck**, **Ambulance**, **Police Cruiser**, **Zamboni** (ice resurfacer), **Street Sweeper**, **Garbage Truck**, **Snowplow** |
-| **Food, Novelty &amp; Sci-Fi** | — | **Hotdog Mobile**, **Lunar Rover**, **Ice Cream Van**, **Double-Decker Bus**, **Taco Truck**, **Amphibious Craft**, and more wacky builds |
+### The 49 new models
 
-> Total: **56 unique vehicles** (**49 procedural** via [`js/entities/specialVehicleBuilder.js`](js/entities/specialVehicleBuilder.js) + **7 Blender GLB** heroes). Pick any 5 in the Garage Lobby to build your own custom race grid!
+[![All 49 new models rendered from the GLB files](assets/screenshots/fleet.jpg)](assets/screenshots/fleet.jpg)
 
-### Blender GLB Hero Assets
+Each new GLB opens as a complete vehicle with wheels, vertex-painted details and separate pivots for moving parts. The engine drives those pivots during playback. The files use the glTF 2.0 `KHR_mesh_quantization` extension. Use a compatible viewer, such as Blender 4.3 or the included Three.js loader.
+
+### Original seven models
+
+The original Blender exports keep their existing file names and external wheel rigs. The garage and track both assemble the wheels at runtime.
 
 | # | Vehicle | GLB Asset | Audio | Visual Details |
 | :---: | :--- | :--- | :---: | :--- |
 | 1 | **FOOD TRUCK** | `kei_food_truck.glb` | `inline` | Kei-class food truck with balanced drift dynamics |
 | 2 | **YELLOW GT** | `jdm_yellow_sedan.glb` | `sport` | Cambered bronze alloys, aggressive cornering, exhaust backfire |
 | 3 | **BLUE HATCH** | `rally_blue_hatch.glb` | `sport` | High-acceleration rally hatchback, gold rims, exhaust backfire |
-| 4 | **PICKUP** | `crimson_pickup.glb` | `inline` | Wide-stance crimson pickup with large-diameter wheels |
+| 4 | **CRIMSON PICKUP** | `crimson_pickup.glb` | `inline` | Wide-stance crimson pickup with large-diameter wheels |
 | 5 | **AE86 COUPE** | `panda_coupe.glb` | `sport` | Classic panda-tone coupe tuned for deep drift angles |
-| 6 | **POJANGMACHA** | `pojangmacha_cart.glb` | `inline` | Korean street-food cart with swinging `Lanterns` physics and cooking steam |
+| 6 | **STREET STALL** | `pojangmacha_cart.glb` | `inline` | Korean street-food cart with swinging `Lanterns` physics and cooking steam |
 | 7 | **POWER TILLER** | `power_tiller.glb` | `diesel` | Agricultural tiller with spinning `Flywheel`, articulated `TrailerPivot` hitch, and diesel exhaust stack |
 
 ---
 
 ## Stage Sectors
 
-The closed-loop circuit spans 22 3D spline waypoints across six countryside zones:
+The closed-loop circuit spans 22 3D spline waypoints across six countryside zones.
 
 | Sector | Spline (`u`) | Surface | Theme |
 | :--- | :---: | :---: | :--- |
@@ -110,34 +115,25 @@ The closed-loop circuit spans 22 3D spline waypoints across six countryside zone
 
 ## Quick Start
 
-### Modular Build (Local HTTP Server — Recommended)
+### Run locally
 
-Because `index.html` loads `.glb` assets from `assets/models/`, serve the repository over HTTP to avoid browser `file://` CORS restrictions:
+Serve the repository root over HTTP so the browser can load individual models as needed.
 
 ```bash
 python -m http.server 8080
 ```
 
-Open `http://localhost:8080/index.html` in your browser.
+Open [the local demo](http://localhost:8080/index.html). The page uses a local renderer and system fonts. Opening `index.html` directly may cause the browser to block model requests.
 
-> [!NOTE]
-> Opening `index.html` directly via `file://` blocks `.glb` requests due to CORS policy, causing the 7 GLB hero vehicles and world props to fall back to placeholder geometry.
+### Run offline
 
-### Standalone Single-File Demo (Zero Setup)
-
-For instant offline viewing without a local server, open the pre-compiled single-file bundle directly in any modern browser:
-
-```text
-export/rc_drift_diorama.html
-```
-
-All 30 JS modules, stylesheets (`tokens.css`, `hud.css`, `lobby.css`), lobby/HUD markup, and 19 `.glb` models are embedded as Base64 Data URIs.
+Download [rc_drift_diorama.html](export/rc_drift_diorama.html) and open it directly in a browser with WebGL and `DecompressionStream('gzip')` support. All 30 application modules, both vendor scripts, styles and 68 individually compressed models are embedded. The browser decompresses models on demand.
 
 ---
 
 ## Viewer Controls
 
-This is a view-only autonomous 3D demo. Controls let you customize the 5-car roster, camera viewpoints, and visual presets:
+This is a view-only autonomous 3D demo. Controls let you customize the 5-car roster, camera viewpoints, and visual presets.
 
 * **Garage Lobby** — Filter/search the 56-vehicle catalog, inspect models in 3D, fill 5 lineup slots (or click Randomize), and press **Start Race**
 * **Left-Click Drag** — Orbit camera around the current target
@@ -164,15 +160,15 @@ This is a view-only autonomous 3D demo. Controls let you customize the 5-car ros
 mini-racing/
 ├── index.html                          # Modular demo entry point (30 JS modules, serve via HTTP)
 ├── export/
-│   └── rc_drift_diorama.html           # Standalone single-file bundle (30 modules + 19 GLBs inlined)
+│   └── rc_drift_diorama.html           # Standalone single-file bundle (renderer, 30 modules and 68 GLBs)
 ├── assets/
 │   ├── brc.png                         # Hero banner image
 │   ├── screenshots/                    # In-demo screenshots
-│   └── models/                         # 19 Blender 3.4.1 .glb 3D assets
+│   └── models/                         # 56 vehicles and 12 scenery GLBs
 ├── css/
 │   ├── tokens.css                      # Design tokens
 │   ├── hud.css                         # Top viewer bar, telemetry strip, and minimap styles
-│   └── lobby.css                       # AAA 5-car selection garage lobby & 3D inspector styles
+│   └── lobby.css                       # Five-vehicle garage & 3D inspector styles
 ├── js/
 │   ├── core/                           # math, vehicleCatalog, config, registry, budget, batcher, primitives, engine, postfx
 │   ├── materials/                      # materials, weathering
@@ -181,9 +177,11 @@ mini-racing/
 │   ├── systems/                        # lighting, audio, camera, physics
 │   ├── ui/                             # minimap, hud, lobby
 │   └── main.js                         # Demo bootstrap, lobby/race lifecycle, and render loop
+├── vendor/                             # Three.js r128, GLTFLoader and the MIT license
 ├── scripts/
+│   ├── fleet/                          # Vehicle modeling scripts and indexed GLB exporter
 │   ├── compile_bundle.py               # 30-module syntax validator, ZIP packager, and standalone HTML builder
-│   ├── verify_performance_budget.js    # Automated headless 60fps & 56-vehicle lobby/swap budget gate
+│   ├── verify_performance_budget.js    # Model loading, fleet swaps and simulated frame budgets
 │   └── record_heli_cdp_webgl.js        # CDP-based heli-cam WebGL recorder
 └── docs/
     └── ADVANCEMENT_GUIDE.md            # Technical architecture and 60fps guardrail guide
@@ -193,16 +191,20 @@ mini-racing/
 
 ## Build & Performance Verification
 
-Rebuild the standalone HTML bundle and distribution archive:
+All runtime assets are checked in. Rebuilding the 49 new vehicles requires Python 3, NumPy and Node.js. Run from the repository root. The generator leaves the seven original vehicles and 12 scenery assets untouched.
 
 ```bash
-python scripts/compile_bundle.py
+python -m pip install numpy
+python scripts/fleet/build.py
 ```
 
-Run the automated headless 60fps performance budget and 56-vehicle lobby/fleet-swap gate:
+To rebuild a subset, pass vehicle keys or category IDs, for example `python scripts/fleet/build.py excavator street_food`. Each new model is checked against the mesh and stored vertex limits during export.
 
 ```bash
 node scripts/verify_performance_budget.js
+python scripts/compile_bundle.py
 ```
 
-For full technical details, see [`docs/ADVANCEMENT_GUIDE.md`](docs/ADVANCEMENT_GUIDE.md).
+The test parses all 56 vehicle GLBs with the local Three.js loader and checks wheel placement, moving joints, preview isolation, caching and fleet swaps. It also measures the simulation with fallback assets. GPU performance needs a separate browser run. The bundle script checks JavaScript syntax and rebuilds the offline HTML and modular ZIP.
+
+See the [architecture and validation guide](docs/ADVANCEMENT_GUIDE.md) for asset conventions and rendering targets.

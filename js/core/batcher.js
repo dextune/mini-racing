@@ -202,7 +202,64 @@ window.MRC = window.MRC || {};
   const _imM4 = new THREE.Matrix4();
   const _imPt = new THREE.Vector3();
 
+  // A whole forest has one bounding sphere in r128. Keep immutable transforms
+  // and compact just the visible instances into the draw buffer. Restrict this
+  // to static, world-space vegetation and rocks, never animated particle pools.
+  const scenery = new Map();
+  const view = new THREE.Frustum();
+  const sphere = new THREE.Sphere();
+
+  function trackScenery(mesh) {
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scenery.set(mesh, { matrices: mesh.instanceMatrix.array.slice(), bounds: null });
+    mesh.addEventListener('removed', function release() {
+      scenery.delete(mesh);
+      mesh.removeEventListener('removed', release);
+    });
+  }
+
+  function updateScenery(camera) {
+    camera.updateMatrixWorld(true);
+    view.setFromProjectionMatrix(_imM4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    scenery.forEach(function (record, mesh) {
+      const source = record.matrices;
+      const target = mesh.instanceMatrix.array;
+      if (!record.bounds) {
+        const base = mesh.geometry.userData._baseSharedGeo || mesh.geometry;
+        if (!base.boundingSphere) base.computeBoundingSphere();
+        record.bounds = new Float32Array(source.length / 4);
+        for (let i = 0; i < source.length; i += 16) {
+          sphere.copy(base.boundingSphere).applyMatrix4(_imM4.fromArray(source, i));
+          sphere.center.toArray(record.bounds, i / 4);
+          record.bounds[i / 4 + 3] = sphere.radius;
+        }
+      }
+      const bounds = record.bounds;
+      let end = 0;
+      for (let i = 0; i < bounds.length; i += 4) {
+        sphere.center.fromArray(bounds, i);
+        // Leave a margin for the edges of directional shadows.
+        sphere.radius = bounds[i + 3] + (mesh.castShadow ? 6 : 1);
+        if (!view.intersectsSphere(sphere)) continue;
+        for (let j = 0; j < 16; j++) target[end++] = source[i * 4 + j];
+      }
+      mesh.count = end / 16;
+      if (end) {
+        mesh.instanceMatrix.updateRange.count = end;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    });
+  }
+
   function computeInstancedBoundingSphere(instMesh) {
+    // Hydrating an existing batch must consider *all* transforms, even when
+    // a previous camera saw only a handful of the placeholder instances.
+    const record = scenery.get(instMesh);
+    if (record) {
+      instMesh.instanceMatrix.array.set(record.matrices);
+      instMesh.count = record.matrices.length / 16;
+      record.bounds = null;
+    }
     if (!instMesh || !instMesh.isInstancedMesh || instMesh.count <= 0 || !instMesh.geometry) return instMesh;
     const srcGeo = (instMesh.geometry.userData && instMesh.geometry.userData._baseSharedGeo)
       ? instMesh.geometry.userData._baseSharedGeo
@@ -632,7 +689,7 @@ window.MRC = window.MRC || {};
     SECTOR_SIZE,
     getSharedStandardMat,
     createGlowPool,
-    computeInstancedBoundingSphere,
+    computeInstancedBoundingSphere, trackScenery, updateScenery,
     mergeBufferGeometries,
     mergeGroupByMaterial,
     batchStaticWorld,

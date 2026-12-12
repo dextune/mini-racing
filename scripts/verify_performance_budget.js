@@ -2,8 +2,8 @@
 /**
  * Automated Headless Performance Budget & Zero-Regression Gate (`scripts/verify_performance_budget.js`):
  * Evaluates all 30 Contract v1 engine modules in Three.js r128 and enforces:
- *   1. 56-vehicle catalog integrity (`MRC.VehicleCatalog.CATALOG.length >= 50`, 100% unique keys)
- *   2. Exhaustive sweep of ALL 49 non-GLB special vehicles via `MRC.SpecialVehicleBuilder.buildVehicleBody`
+ *   1. 56-vehicle catalog integrity (`MRC.VehicleCatalog.CATALOG.length === 56`, 100% unique keys)
+ *   2. Exhaustive sweep of ALL 49 procedural stand-ins via `MRC.SpecialVehicleBuilder.buildVehicleBody`
  *      and `buildPreviewMesh` (zero exceptions, `meshCount >= 1`, `pointLights === 0`, body draw calls `<= 8`)
  *   3. Initial boot opens the AAA 5-car selection lobby (`document.body.classList.contains('lobby-open') === true`)
  *      with default `FX: FAST` (0 fullscreen FBO passes)
@@ -20,12 +20,7 @@
 const fs = require('fs');
 const path = require('path');
 
-let THREE_PATH = 'three';
-try { require.resolve('three'); } catch (_) {
-  THREE_PATH = '/opt/react-compiler/node_modules/three/build/three.cjs';
-}
-const THREE_RAW = require(THREE_PATH);
-const THREE = Object.assign({}, THREE_RAW);
+const THREE = Object.assign({}, require('../vendor/three.min.js'));
 if (!THREE.sRGBEncoding) THREE.sRGBEncoding = 3001;
 if (!THREE.LinearEncoding) THREE.LinearEncoding = 3000;
 
@@ -395,8 +390,8 @@ function assertZeroNaNs(fleet, label, frameIdx) {
   if (Array.isArray(fleet)) {
     for (let i = 0; i < fleet.length; i++) {
       const car = fleet[i];
-      if (car && car.group && car.group.position) {
-        const p = car.group.position;
+      if (car && car.obj && car.obj.root) {
+        const p = car.obj.root.position;
         if (Number.isNaN(p.x) || Number.isNaN(p.y) || Number.isNaN(p.z)) {
           throw new Error(`${label}: Vehicle[${i}] position NaN at frame ${frameIdx}`);
         }
@@ -484,18 +479,24 @@ for (const rel of moduleOrder) {
 
 // 1. Verify 56-vehicle catalog integrity
 const catalog = global.MRC && global.MRC.VehicleCatalog && global.MRC.VehicleCatalog.CATALOG;
-if (!Array.isArray(catalog) || catalog.length < 50) {
-  throw new Error('Expected MRC.VehicleCatalog.CATALOG.length >= 50, got ' + (catalog ? catalog.length : 'undefined'));
+if (!Array.isArray(catalog) || catalog.length !== 56) {
+  throw new Error('Expected MRC.VehicleCatalog.CATALOG.length === 56, got ' + (catalog ? catalog.length : 'undefined'));
 }
 const keySet = new Set(catalog.map(v => v && v.key).filter(Boolean));
 if (keySet.size !== catalog.length) {
   throw new Error(`VehicleCatalog keys are not 100% unique: ${keySet.size} unique out of ${catalog.length}`);
 }
 
-// 2. Exhaustive sweep across ALL 49 non-GLB special vehicles (buildVehicleBody + buildPreviewMesh)
-const nonGlbVehicles = catalog.filter(v => v && !v.glbKey);
-if (nonGlbVehicles.length !== 49) {
-  throw new Error(`Expected 49 non-GLB special vehicles, found ${nonGlbVehicles.length}`);
+// 2. Exhaustive sweep across ALL 49 procedural stand-ins (buildVehicleBody + buildPreviewMesh)
+const modelPaths = global.MRC.Config.MODEL_PATHS;
+const vehiclePaths = catalog.map(v => modelPaths[v.glbKey]);
+if (new Set(vehiclePaths).size !== catalog.length || catalog.some(v =>
+    v.key !== v.glbKey || !modelPaths[v.glbKey] || !fs.existsSync(path.join(rootDir, modelPaths[v.glbKey])))) {
+  throw new Error('Expected a unique on-disk GLB for each vehicle');
+}
+const fallbackVehicles = catalog.filter(v => MRC.SpecialVehicleBuilder.SUPPORTED_KEYS.includes(v.key));
+if (fallbackVehicles.length !== 49) {
+  throw new Error(`Expected 49 procedural stand-ins, found ${fallbackVehicles.length}`);
 }
 if (!global.MRC.SpecialVehicleBuilder || typeof global.MRC.SpecialVehicleBuilder.buildVehicleBody !== 'function' || typeof global.MRC.SpecialVehicleBuilder.buildPreviewMesh !== 'function') {
   throw new Error('MRC.SpecialVehicleBuilder.buildVehicleBody / buildPreviewMesh missing');
@@ -505,8 +506,8 @@ let minBodyDrawCalls = Infinity;
 let maxBodyDrawCalls = 0;
 let previewVerifiedCount = 0;
 
-for (let i = 0; i < nonGlbVehicles.length; i++) {
-  const schema = nonGlbVehicles[i];
+for (let i = 0; i < fallbackVehicles.length; i++) {
+  const schema = fallbackVehicles[i];
   const slot = new THREE.Group();
   try {
     global.MRC.SpecialVehicleBuilder.buildVehicleBody(schema, slot, capturedEngine, capturedMAT);
@@ -648,14 +649,105 @@ if (els['btn-fx'].textContent !== 'FX: FAST') {
   throw new Error('56fps Auto-Governor failed to step down ULTRA -> FAST! Got: ' + els['btn-fx'].textContent);
 }
 
-console.log(JSON.stringify({
+// 7. Read the shipping binary models with the same r128 parser as the browser.
+// The synchronous checks above intentionally exercised the network fallback.
+async function verifyBinaryFleet() {
+  const assert = require('node:assert/strict');
+  global.self = global;
+  require('../vendor/GLTFLoader.js');
+  const reads = new Set();
+  MRC.readEmbeddedModel = async function (url) {
+    assert(!reads.has(url), 'Duplicate model request: ' + url);
+    reads.add(url);
+    const bytes = fs.readFileSync(path.join(rootDir, url));
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length);
+  };
+
+  const joints = {
+    beacon: 'beacon', mixer_drum: 'mixerDrum', radar_dish: 'radarDish', excavator_arm: 'armPivot',
+    sweeper_brush: 'sweeperBrush'
+  };
+  const exceptions = {
+    tiller: ['Flywheel', 'TrailerPivot'], pojangmacha: ['Lanterns'],
+    ppeongtwigi: ['MixerDrum'], cotton_candy_cart: ['SweeperBrush'],
+    combine_harvester: ['HeaderReel'], street_sweeper: ['BrushLeft', 'BrushRight'],
+    road_roller: ['Roller', 'Beacon'], amphibious_duck: ['Propeller'], sprayer_truck: ['Fan']
+  };
+  const verified = new Set();
+  let wheelCount = 0, jointCount = 0;
+  mockDt = 1 / 60;
+  for (let start = 0; start < catalog.length; start += 5) {
+    const entries = Array.from({ length: 5 }, (_, i) => catalog[(start+i) % catalog.length]);
+    const fleet = MRC.launchRace(entries.map(v => v.key));
+    // Preview and race request the same files before the loader has resolved.
+    const previews = entries.map(v => MRC.SpecialVehicleBuilder.buildPreviewMesh(v, capturedEngine, capturedMAT));
+    await new Promise(resolve => setImmediate(resolve));
+    stepFrame();
+    const moving = [];
+    fleet.forEach(function (f, i) {
+      const { key, obj, schema } = f;
+      const preview = previews[i];
+      const slot = preview.userData.modelSlot;
+      assert.equal(obj.modelSlot.userData.loadedKey, key, 'Race GLB for ' + key);
+      assert.equal(slot.userData.loadedKey, key, 'Preview GLB for ' + key);
+      assert.notEqual(slot.children[0], obj.modelSlot.children[0], key + ' shares a mutable scene');
+      const count = key === 'road_roller' ? 2 : schema.wheels.length;
+      assert.equal(obj.wheels.length, count, key + ' wheel count');
+      const isGenerated = MRC.SpecialVehicleBuilder.SUPPORTED_KEYS.includes(key);
+      if (isGenerated) {
+        const wheels = slot.children[0].children.filter(n => /^Wheel_\d+$/.test(n.name));
+        assert.equal(wheels.length, count, key + ' preview wheel count');
+        assert.equal(preview.children[1].children.length, 0, key + ' has duplicate wheels');
+        assert.equal(obj.runningGear.children.length, count);
+        const bounds = new THREE.Box3().setFromObject(slot);
+        assert(Math.abs(bounds.min.y) < .006, key + ' ground contact at ' + bounds.min.y);
+        assert(bounds.max.x > .3 && bounds.min.x < -.3 && bounds.max.y > .35, key + ' bounds');
+        obj.wheels.forEach(w => {
+          const wheel = schema.wheels[Number(w.name.slice(6))];
+          assert.deepEqual(w.parent.position.toArray(), [wheel.x, wheel.y, wheel.z]);
+          assert.equal(obj.frontPivots.includes(w.parent), w.userData.steer);
+          assert.equal(w.userData.radius, wheel.r);
+          const parked = wheels.find(n => n.name === w.name);
+          assert(w.children[0].quaternion.equals(parked.quaternion), key + ' flipped rim');
+          assert(w.children[0].geometry === parked.geometry, key + ' duplicated wheel geometry');
+        });
+      } else {
+        assert.equal(preview.children[1].children.length, count, key + ' missing external wheels');
+      }
+      const special = joints[schema.specialAnim];
+      const expected = exceptions[key] || (special ? [special[0].toUpperCase()+special.slice(1)] : []);
+      for (const name of expected) {
+        const node = obj.modelSlot.getObjectByName(name);
+        assert(node && node.userData.dynamic, key + ' missing joint ' + name);
+        moving.push([node, node.quaternion.clone(), key]);
+      }
+      if (!verified.has(key)) {
+        wheelCount += obj.wheels.length;
+        jointCount += Object.keys(obj.specialNodes).length;
+        verified.add(key);
+      }
+      MRC.AssetLoader.disposeStandIn(preview);
+    });
+    for (let i = 0; i < 5; i++) stepFrame();
+    assertZeroNaNs(fleet, 'Hydrated fleet', start);
+    for (const [node, q, key] of moving) {
+      assert(!q.equals(node.quaternion), key + ': stationary ' + node.name);
+    }
+  }
+  assert.equal(reads.size, catalog.length);
+  assert.equal(verified.size, catalog.length);
+  return { vehicles: verified.size, wheels: wheelCount, specialJoints: jointCount, reads: reads.size };
+}
+
+verifyBinaryFleet().then(binaryFleet => console.log(JSON.stringify({
+  binaryFleet,
   gateStatus: 'PASSED',
   modulesLoaded: moduleOrder.length,
   catalogCount: catalog.length,
   catalogUniqueKeys: keySet.size,
-  all49ProceduralVerified: true,
+  all49StandInsVerified: true,
   proceduralSweep: {
-    count: nonGlbVehicles.length,
+    count: fallbackVehicles.length,
     minBodyDrawCalls,
     maxBodyDrawCalls,
     zeroPointLights: true,
@@ -676,4 +768,7 @@ console.log(JSON.stringify({
   },
   fastModeFboPasses: 0,
   autoGovernorVerified: true
-}, null, 2));
+}, null, 2))).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
