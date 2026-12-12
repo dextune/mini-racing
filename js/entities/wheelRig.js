@@ -247,6 +247,8 @@ window.MRC = window.MRC || {};
         for (let i = 0; i < extraGeos.length; i++) parts.push(extraGeos[i].clone());
       }
       const m = new THREE.Mesh(mergeBufferGeometries(parts, true, false, true), PRO_MATS.vcChassisMat);
+      // Per-corner suspension is unique, unlike the cached tire and rim meshes.
+      m.geometry.userData.ownedByVehicle = true;
       m.castShadow = false;
       m.receiveShadow = false;
       return m;

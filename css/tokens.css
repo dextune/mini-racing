@@ -22,7 +22,7 @@
   --radius-sm: 1px;
   --radius-md: 2px;
 
-  --font-sans: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
   --z-stage: 1;
   --z-hint: 15;
   --z-hud: 20;

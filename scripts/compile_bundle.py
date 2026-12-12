@@ -1,180 +1,83 @@
+"""Package the modular sources and a network-independent HTML build."""
 import base64
+import gzip
 import json
-import os
+from pathlib import Path
 import re
 import subprocess
-import tempfile
 import zipfile
 
-PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_ZIP = os.path.join(PKG, "dist", "mini_racing_engine.zip")
-OUT_HTML = os.path.join(PKG, "export", "rc_drift_diorama.html")
+ROOT = Path(__file__).resolve().parents[1]
+OUT_ZIP = ROOT / "dist/mini_racing_engine.zip"
+OUT_HTML = ROOT / "export/rc_drift_diorama.html"
 
-module_order = [
-    "js/core/math.js",
-    "js/core/vehicleCatalog.js",
-    "js/core/config.js",
-    "js/core/registry.js",
-    "js/core/budget.js",
-    "js/core/batcher.js",
-    "js/core/primitives.js",
-    "js/core/engine.js",
-    "js/core/postfx.js",
-    "js/systems/lighting.js",
-    "js/materials/materials.js",
-    "js/materials/weathering.js",
-    "js/world/track.js",
-    "js/world/infrastructure.js",
-    "js/world/districts.js",
-    "js/world/environment.js",
-    "js/entities/wheelRig.js",
-    "js/entities/specialVehicleBuilder.js",
-    "js/entities/vehicles.js",
-    "js/world/setpieces.js",
-    "js/world/streetFurniture.js",
-    "js/entities/assetLoader.js",
-    "js/entities/fx.js",
-    "js/systems/audio.js",
-    "js/systems/camera.js",
-    "js/systems/physics.js",
-    "js/ui/minimap.js",
-    "js/ui/hud.js",
-    "js/ui/lobby.js",
-    "js/main.js",
-]
 
-# 1. Syntax-check every individual JS module
-for rel in module_order:
-    p = os.path.join(PKG, rel)
-    res = subprocess.run(["node", "--check", p], capture_output=True, text=True)
-    if res.returncode != 0:
-        raise RuntimeError(f"Syntax error in {rel}:\n{res.stderr}")
-print(f"Syntax check PASSED on all {len(module_order)} modular JS files.")
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
 
-# 2. Package modular engine ZIP
-os.makedirs(os.path.dirname(OUT_ZIP), exist_ok=True)
-zip_count = 0
-with zipfile.ZipFile(OUT_ZIP, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-    for root, dirs, files in os.walk(PKG):
-        dirs[:] = sorted(d for d in dirs if d not in ("dist", "export", ".git", ".venv"))
-        for fn in sorted(files):
-            if fn == "rc_drift_diorama.html" or fn.endswith(".mp4"):
+
+def embedded_assets():
+    # Resolve exactly the same registry as the browser, including all scenery.
+    source = """
+      global.window = {};
+      require('./js/core/vehicleCatalog.js');
+      require('./js/core/config.js');
+      console.log(JSON.stringify(window.MRC.Config.MODEL_PATHS));
+    """
+    paths = json.loads(subprocess.check_output(["node", "-e", source], cwd=ROOT))
+    packed = {}
+    for path in sorted(set(paths.values())):
+        raw = (ROOT / path).read_bytes()
+        if not raw.startswith(b"glTF"):
+            raise ValueError(f"Expected a binary glTF file at {path}")
+        compressed = gzip.compress(raw, compresslevel=9, mtime=0)
+        packed[path] = base64.b64encode(compressed).decode("ascii")
+    return packed
+
+
+def compile_page():
+    html = read("index.html")
+    html = re.sub(r'<link rel="stylesheet" href="(css/[^"]+)" />',
+                  lambda match: "<style>\n"+read(match[1])+"\n</style>", html)
+    assets = embedded_assets()
+    loader = """
+    window.MRC = window.MRC || {};
+    (function (packed) {
+      MRC.readEmbeddedModel = async function (url) {
+        const raw = atob(packed[url]);
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < bytes.length; i++) bytes[i] = raw.charCodeAt(i);
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+        return new Response(stream).arrayBuffer();
+      };
+    })(""" + json.dumps(assets, indent=2) + ");"
+    scripts = re.findall(r'<script defer src="([^"]+)"></script>', html)
+    chunks = ["/*\n"+read("vendor/LICENSE-three.txt")+"*/", loader]
+    for path in scripts:
+        subprocess.run(["node", "--check", ROOT / path], check=True)
+        chunks.append("// "+path+"\n"+read(path))
+    code = "\n\n".join(chunks)
+    subprocess.run(["node", "--check", "-"], input=code, text=True, check=True)
+    if "</script" in code.lower():
+        raise ValueError("Unsafe closing tag in embedded JavaScript")
+    html = re.sub(r'  <script defer src="[^"]+"></script>\n?', "", html)
+    OUT_HTML.parent.mkdir(exist_ok=True)
+    OUT_HTML.write_text(html.replace("</body>", "<script>\n"+code+"\n</script>\n</body>"), encoding="utf-8")
+    print(f"Standalone HTML with {len(scripts)} scripts and {len(assets)} GLBs, {OUT_HTML.stat().st_size:,} bytes")
+
+
+def package_sources():
+    OUT_ZIP.parent.mkdir(exist_ok=True)
+    with zipfile.ZipFile(OUT_ZIP, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for item in sorted(ROOT.iterdir()):
+            if item.name not in {"assets", "css", "js", "vendor", "docs", "scripts", "index.html", "README.md"}:
                 continue
-            full = os.path.join(root, fn)
-            arc = "mini_racing_engine/" + os.path.relpath(full, PKG)
-            zf.write(full, arc)
-            zip_count += 1
+            for file in sorted(item.rglob("*")) if item.is_dir() else [item]:
+                if file.is_file() and "__pycache__" not in file.parts and file.suffix not in {".mp4", ".pyc"}:
+                    zf.write(file, "mini_racing_engine/"+file.relative_to(ROOT).as_posix())
+    print(f"Modular ZIP with {len(zf.namelist())} files, {OUT_ZIP.stat().st_size:,} bytes")
 
-# 3. Compile single-file self-contained Canvas HTML with all 19 GLBs embedded as base64 Data URIs
-glb_key_map = {
-    "truck":       "kei_food_truck.glb",
-    "yellow":      "jdm_yellow_sedan.glb",
-    "hatch":       "rally_blue_hatch.glb",
-    "pickup":      "crimson_pickup.glb",
-    "coupe":       "panda_coupe.glb",
-    "pojangmacha": "pojangmacha_cart.glb",
-    "tiller":      "power_tiller.glb",
-    "pine":        "blender_pine.glb",
-    "broadleaf":   "blender_broadleaf.glb",
-    "rock":        "blender_rock.glb",
-    "horse":       "blender_horse.glb",
-    "cow":         "blender_cow.glb",
-    "sheep":       "blender_sheep.glb",
-    "train":       "blender_train.glb",
-    "helicopter":  "blender_helicopter.glb",
-    "combine":     "blender_combine.glb",
-    "tractor":     "blender_tractor.glb",
-    "eventTruck":  "blender_event_truck.glb",
-    "caravan":     "blender_caravan.glb",
-}
-b64_glbs = {}
-for k, fn in glb_key_map.items():
-    with open(os.path.join(PKG, "assets/models", fn), "rb") as f:
-        raw = f.read()
-    b64_glbs[k] = "data:application/octet-stream;base64," + base64.b64encode(raw).decode("ascii")
 
-js_chunks = []
-for rel_js in module_order:
-    with open(os.path.join(PKG, rel_js), encoding="utf-8") as f:
-        code = f.read()
-    if rel_js == "js/core/config.js":
-        b64_json = json.dumps(b64_glbs)
-        code, n_sub = re.subn(
-            r"(const|let|var)\s+MODEL_PATHS\s*=\s*\{[\s\S]*?\};",
-            lambda m: f"{m.group(1)} MODEL_PATHS = {b64_json};",
-            code,
-            count=1,
-        )
-        assert n_sub == 1, "Failed to inline MODEL_PATHS!"
-    js_chunks.append(f"// --- MODULE: {rel_js} ---\n" + code)
-
-combined_js = "\n\n".join(js_chunks)
-tmp_bundle = os.path.join(tempfile.gettempdir(), "mini_racing_30mod_bundle.js")
-with open(tmp_bundle, "w", encoding="utf-8") as f:
-    f.write(combined_js)
-r_b = subprocess.run(["node", "--check", tmp_bundle], capture_output=True, text=True)
-if r_b.returncode != 0:
-    raise RuntimeError(f"Bundle JS syntax error:\n{r_b.stderr}")
-
-# 4. Inline all stylesheets (tokens, hud, lobby)
-with open(os.path.join(PKG, "css/tokens.css"), encoding="utf-8") as f:
-    css_tokens = f.read()
-with open(os.path.join(PKG, "css/hud.css"), encoding="utf-8") as f:
-    css_hud = f.read()
-with open(os.path.join(PKG, "css/lobby.css"), encoding="utf-8") as f:
-    css_lobby = f.read()
-
-# 5. Extract <body> markup directly from index.html (stripping external <script src="..."> tags)
-with open(os.path.join(PKG, "index.html"), encoding="utf-8") as f:
-    index_html = f.read()
-
-body_match = re.search(r"<body([^>]*)>([\s\S]*?)</body>", index_html, re.IGNORECASE)
-if not body_match:
-    raise RuntimeError("Failed to extract <body> markup from index.html!")
-
-body_attrs = body_match.group(1)
-body_inner = re.sub(
-    r"\s*<script\b[^>]*\bsrc\s*=[^>]*>[\s\S]*?</script>",
-    "",
-    body_match.group(2),
-    flags=re.IGNORECASE,
-)
-body_inner = re.sub(
-    r"\s*<!--\s*(?:External 3D Runtime|Commonized\b[^>]*)-->\s*",
-    "\n",
-    body_inner,
-    flags=re.IGNORECASE,
-).rstrip()
-
-canvas_html = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mini Racing — 3D Drift Diorama</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-  <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap');
-{css_tokens}
-{css_hud}
-{css_lobby}
-  </style>
-</head>
-<body{body_attrs}>
-{body_inner}
-
-  <script>
-{combined_js}
-  </script>
-</body>
-</html>
-"""
-
-os.makedirs(os.path.dirname(OUT_HTML), exist_ok=True)
-with open(OUT_HTML, "w", encoding="utf-8") as f:
-    f.write(canvas_html)
-print(
-    f"ZIP ({zip_count} files): {os.path.getsize(OUT_ZIP)/1024:.1f} KB | "
-    f"CANVAS HTML ({len(module_order)} modules, 19 GLBs): {os.path.getsize(OUT_HTML)/1024:.1f} KB"
-)
+if __name__ == "__main__":
+    compile_page()
+    package_sources()

@@ -75,7 +75,7 @@ window.MRC = window.MRC || {};
     waiters = [{ onSuccess: onSuccess, onDone: onDone }];
     inFlightLoads.set(url, waiters);
 
-    loader.load(url, function (gltf) {
+    function loaded(gltf) {
       gltfCache.set(url, gltf);
       inFlightLoads.delete(url);
       for (let i = 0; i < waiters.length; i++) {
@@ -83,13 +83,84 @@ window.MRC = window.MRC || {};
           if (waiters[i].onDone) waiters[i].onDone();
         }
       }
-    }, undefined, function () {
+    }
+
+    function failed() {
+      console.warn('Model unavailable, keeping fallback:', url);
       inFlightLoads.delete(url);
       for (let i = 0; i < waiters.length; i++) {
         if (waiters[i].onDone) waiters[i].onDone();
       }
+    }
+
+    // Single-file builds decompress only the requested asset. HTTP builds
+    // keep the standard loader so browser caching and progress events work.
+    if (MRC.readEmbeddedModel) {
+      MRC.readEmbeddedModel(url).then(function (bytes) {
+        loader.parse(bytes, '', loaded, failed);
+      }, failed);
+    } else {
+      loader.load(url, loaded, undefined, failed);
+    }
+  }
+
+  function hasCachedWheels(key) {
+    const gltf = gltfCache.get(MRC.Config.MODEL_PATHS[key]);
+    return Boolean(gltf && gltf.scene.children.some(isWheel));
+  }
+
+  function isWheel(node) {
+    return /^Wheel_\d+$/.test(node.name);
+  }
+
+  function disposeStandIn(root) {
+    root.traverse(function (node) {
+      if (node.isMesh && node.geometry.userData.ownedByVehicle) node.geometry.dispose();
     });
   }
+
+  function replaceBody(slot, source, bindEnvReflection) {
+    disposeStandIn(slot);
+    slot.clear();
+    const model = source.clone(true);
+    prepMaterials(model, 1.15, bindEnvReflection);
+    slot.add(model);
+    return model;
+  }
+
+  // Model-space wheel centers are on the ground-aligned vehicle frame.
+  // Reparent to the steering knuckle to keep body roll off the tire patches.
+  function bindRunningGear(obj, model, schema) {
+    const wheelNodes = model.children.filter(isWheel);
+    if (!wheelNodes.length) return; // original seven use the procedural wheel rig
+    disposeStandIn(obj.runningGear);
+    obj.runningGear.clear();
+    obj.frontPivots.length = 0;
+    obj.wheels.length = 0;
+    wheelNodes.forEach(function (wheel) {
+      const knuckle = new THREE.Group();
+      knuckle.position.copy(wheel.position);
+      wheel.position.set(0, 0, 0);
+      // Keep the outboard orientation of each shared rim intact as it rolls.
+      const hub = new THREE.Group();
+      hub.name = wheel.name;
+      hub.rotation.x = wheel.userData.camber || 0;
+      hub.userData.steer = wheel.userData.steer;
+      hub.userData.radius = schema.wheels[Number(wheel.name.slice(6))].r;
+      wheel.name += 'Mesh';
+      wheel.castShadow = false;
+      hub.add(wheel);
+      knuckle.add(hub);
+      obj.runningGear.add(knuckle);
+      if (hub.userData.steer) obj.frontPivots.push(knuckle);
+      obj.wheels.push(hub);
+    });
+  }
+
+  const JOINTS = new Set([
+    'Beacon', 'MixerDrum', 'ArmPivot', 'SweeperBrush', 'RadarDish',
+    'HeaderReel', 'Roller', 'BrushLeft', 'BrushRight', 'Fan', 'Propeller'
+  ]);
 
   function hydrateFleetVehicles(engine, MAT, fleet) {
     if (!Array.isArray(fleet) || !fleet.length) return;
@@ -97,30 +168,30 @@ window.MRC = window.MRC || {};
     const { bindEnvReflection, warmUpShaders } = engine;
     const { MODEL_PATHS } = MRC.Config;
 
-    let pending = 0;
+    const entries = fleet.filter(entry => entry && entry.schema && MODEL_PATHS[entry.schema.glbKey]);
+    let pending = entries.length;
     function onOneDone() {
       pending--;
       if (pending === 0 && typeof warmUpShaders === 'function') warmUpShaders();
     }
 
-    fleet.forEach(function (entry) {
-      const glbKey = entry && entry.schema && entry.schema.glbKey;
-      if (!glbKey || !MODEL_PATHS[glbKey]) return;
-      const url = MODEL_PATHS[glbKey];
-      pending++;
+    entries.forEach(function (entry) {
+      const url = MODEL_PATHS[entry.schema.glbKey];
       loadCachedGLTF(url, function (gltf) {
-        if (!entry.obj || !entry.obj.modelSlot) return;
-        const slot = entry.obj.modelSlot;
-        while (slot.children.length > 0) slot.remove(slot.children[0]);
-        const model = gltf.scene.clone(true);
-        prepMaterials(model, 1.15, bindEnvReflection);
-
+        if (!entry.obj || entry.obj.disposed) return;
+        const obj = entry.obj;
+        const model = replaceBody(obj.modelSlot, gltf.scene, bindEnvReflection);
+        bindRunningGear(obj, model, entry.schema);
+        obj.specialNodes = {};
         entry.obj.lanternsNode = null;
         entry.obj.flywheelNode = null;
         entry.obj.trailerPivotNode = null;
 
         model.traverse(function (n) {
-          if (n.name === 'Lanterns') {
+          if (JOINTS.has(n.name)) {
+            n.userData.dynamic = true;
+            obj.specialNodes[n.name[0].toLowerCase() + n.name.slice(1)] = n;
+          } else if (n.name === 'Lanterns') {
             n.userData.dynamic = true;
             entry.obj.lanternsNode = n;
           } else if (n.name === 'Flywheel') {
@@ -132,7 +203,7 @@ window.MRC = window.MRC || {};
           }
         });
 
-        slot.add(model);
+        obj.modelSlot.userData.loadedKey = entry.schema.glbKey;
 
         if (entry.obj.trailerPivotNode && entry.obj.trailerWheelKnuckles && entry.obj.trailerWheelKnuckles.length) {
           const piv = entry.obj.trailerPivotNode;
@@ -152,17 +223,14 @@ window.MRC = window.MRC || {};
     });
   }
 
-  function hydratePreviewSlot(engine, glbKey, slot) {
-    if (!glbKey || !slot) return;
-    const { MODEL_PATHS } = MRC.Config;
-    const url = MODEL_PATHS[glbKey];
-    if (!url) return;
-    const bindEnvReflection = engine && engine.bindEnvReflection;
+  function hydratePreviewSlot(engine, glbKey, slot, onReady) {
+    const url = MRC.Config.MODEL_PATHS[glbKey];
+    if (!url || !slot) return;
     loadCachedGLTF(url, function (gltf) {
-      while (slot.children.length > 0) slot.remove(slot.children[0]);
-      const model = gltf.scene.clone(true);
-      prepMaterials(model, 1.15, bindEnvReflection);
-      slot.add(model);
+      if (slot.userData.disposed) return;
+      const model = replaceBody(slot, gltf.scene, engine && engine.bindEnvReflection);
+      slot.userData.loadedKey = glbKey;
+      if (onReady) onReady(model.children.some(isWheel));
     });
   }
 
@@ -237,6 +305,7 @@ window.MRC = window.MRC || {};
           }
           newCan.instanceMatrix.needsUpdate = true;
           newCan.matrixAutoUpdate = false; newCan.updateMatrix();
+          MRC.Batcher.trackScenery(newCan);
           computeInstancedBoundingSphere(newCan);
           scene.add(newCan);
         });
@@ -412,6 +481,8 @@ window.MRC = window.MRC || {};
   MRC.AssetLoader = {
     hydrateBlenderAssets,
     hydrateFleetVehicles,
-    hydratePreviewSlot
+    hydratePreviewSlot,
+    disposeStandIn,
+    hasCachedWheels
   };
 })(window.MRC);
