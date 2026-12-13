@@ -22,9 +22,10 @@ def embedded_assets():
       global.window = {};
       require('./js/core/vehicleCatalog.js');
       require('./js/core/config.js');
-      console.log(JSON.stringify(window.MRC.Config.MODEL_PATHS));
+      const { MODEL_PATHS, VEHICLE_SCHEMAS } = window.MRC.Config;
+      console.log(JSON.stringify([MODEL_PATHS, VEHICLE_SCHEMAS.map(v => v.key)]));
     """
-    paths = json.loads(subprocess.check_output(["node", "-e", source], cwd=ROOT))
+    paths, keys = json.loads(subprocess.check_output(["node", "-e", source], cwd=ROOT))
     packed = {}
     for path in sorted(set(paths.values())):
         raw = (ROOT / path).read_bytes()
@@ -32,16 +33,23 @@ def embedded_assets():
             raise ValueError(f"Expected a binary glTF file at {path}")
         compressed = gzip.compress(raw, compresslevel=9, mtime=0)
         packed[path] = base64.b64encode(compressed).decode("ascii")
-    return packed
+    thumbs = {}
+    for key in keys:
+        raw = (ROOT / 'assets' / 'thumbnails' / (key + '.webp')).read_bytes()
+        if raw[:4] != b'RIFF' or raw[8:12] != b'WEBP':
+            raise ValueError(f"Invalid WebP thumbnail for {key}")
+        thumbs[key] = "data:image/webp;base64," + base64.b64encode(raw).decode("ascii")
+    return packed, thumbs
 
 
 def compile_page():
     html = read("index.html")
     html = re.sub(r'<link rel="stylesheet" href="(css/[^"]+)" />',
                   lambda match: "<style>\n"+read(match[1])+"\n</style>", html)
-    assets = embedded_assets()
+    assets, thumbs = embedded_assets()
     loader = """
     window.MRC = window.MRC || {};
+    MRC.thumbnails = """ + json.dumps(thumbs, indent=2) + """;
     (function (packed) {
       MRC.readEmbeddedModel = async function (url) {
         const raw = atob(packed[url]);
@@ -63,7 +71,7 @@ def compile_page():
     html = re.sub(r'  <script defer src="[^"]+"></script>\n?', "", html)
     OUT_HTML.parent.mkdir(exist_ok=True)
     OUT_HTML.write_text(html.replace("</body>", "<script>\n"+code+"\n</script>\n</body>"), encoding="utf-8")
-    print(f"Standalone HTML with {len(scripts)} scripts and {len(assets)} GLBs, {OUT_HTML.stat().st_size:,} bytes")
+    print(f"Standalone HTML with {len(scripts)} scripts, {len(assets)} GLBs and {len(thumbs)} thumbnails, {OUT_HTML.stat().st_size:,} bytes")
 
 
 def package_sources():

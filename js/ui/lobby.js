@@ -182,7 +182,7 @@ window.MRC = window.MRC || {};
       };
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(2, Math.max(1.5, window.devicePixelRatio || 1)));
     if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
     if (THREE.ACESFilmicToneMapping) renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
@@ -221,14 +221,14 @@ window.MRC = window.MRC || {};
     scene.add(turntable);
 
     const discMat = new THREE.MeshStandardMaterial({
-      color: 0x151A22, roughness: 0.69, metalness: 0.28
+      color: new THREE.Color(0x262E3A).convertSRGBToLinear(), roughness: 0.80, metalness: 0.35
     });
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.26, 1.32, 0.08, 40), discMat);
     disc.position.y = -0.04;
     turntable.add(disc);
 
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xE8AE68, transparent: true, opacity: 0.72
+      color: new THREE.Color(0xE8AE68).convertSRGBToLinear(), toneMapped: false, transparent: true, opacity: 0.72
     });
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.20, 1.245, 48), ringMat);
     ring.rotation.x = -Math.PI * 0.5;
@@ -533,6 +533,20 @@ window.MRC = window.MRC || {};
       syncPresetActiveState();
     }
 
+    // Share small pre-rendered stills between the catalog and the starting grid.
+    // The inspector remains the only live 3D preview.
+    function thumbnail(v, className) {
+      const image = document.createElement('img');
+      image.className = className;
+      image.alt = ''; // The adjacent vehicle name already labels the control.
+      image.width = 320;
+      image.height = 192;
+      image.draggable = false;
+      image.decoding = 'async';
+      image.src = MRC.thumbnails ? MRC.thumbnails[v.key] : 'assets/thumbnails/' + v.key + '.webp';
+      return image;
+    }
+
     function renderGrid() {
       if (!elGrid) return;
       const list = getFilteredVehicles();
@@ -540,6 +554,7 @@ window.MRC = window.MRC || {};
         elGridCount.textContent = 'SHOWING ' + list.length + ' / ' + vehicles.length + ' VEHICLES';
       }
 
+      elGrid.scrollTop = 0;
       elGrid.textContent = '';
       if (elGrid.children && elGrid.children.length) elGrid.children.length = 0;
 
@@ -561,14 +576,6 @@ window.MRC = window.MRC || {};
         card.className = 'v-card' + (isSelected ? ' selected' : '') + (isInspected ? ' inspected' : '');
         card.setAttribute('data-key', v.key);
         card.setAttribute('aria-pressed', String(isSelected));
-        if (card.style && typeof card.style.setProperty === 'function') {
-          card.style.setProperty('--v-color', v.color);
-        }
-
-        const stripe = document.createElement('div');
-        stripe.className = 'v-card-stripe';
-        if (stripe.style) stripe.style.backgroundColor = v.color;
-
         const body = document.createElement('div');
         body.className = 'v-card-body';
 
@@ -589,10 +596,6 @@ window.MRC = window.MRC || {};
         const title = document.createElement('div');
         title.className = 'v-name';
         title.textContent = v.name;
-
-        const subtitle = document.createElement('div');
-        subtitle.className = 'v-subtitle';
-        subtitle.textContent = v.subtitle;
 
         const mini = document.createElement('div');
         mini.className = 'v-mini-stats';
@@ -631,11 +634,10 @@ window.MRC = window.MRC || {};
         mini.appendChild(s2);
 
         body.appendChild(top);
+        body.appendChild(thumbnail(v, 'v-thumbnail'));
         body.appendChild(title);
-        body.appendChild(subtitle);
         body.appendChild(mini);
 
-        card.appendChild(stripe);
         card.appendChild(body);
 
         card.addEventListener('mouseenter', function () { inspectVehicle(v.key); });
@@ -716,22 +718,15 @@ window.MRC = window.MRC || {};
 
         if (v) {
           slot.setAttribute('data-key', v.key);
-          slot.setAttribute('role', 'button');
-          slot.setAttribute('tabindex', '0');
-
-          const head = document.createElement('div');
-          head.className = 'slot-head';
-
-          const numWrap = document.createElement('div');
-          numWrap.className = 'slot-num-wrap';
+          const inspect = document.createElement('button');
+          inspect.type = 'button';
+          inspect.className = 'slot-inspect';
+          inspect.setAttribute('aria-label', 'Inspect P' + (i + 1) + ' ' + v.name);
           const num = document.createElement('span');
           num.className = 'slot-num';
           num.textContent = 'P' + (i + 1);
-          const sw = document.createElement('span');
-          sw.className = 'slot-swatch';
-          if (sw.style) sw.style.backgroundColor = v.color;
-          numWrap.appendChild(num);
-          numWrap.appendChild(sw);
+          inspect.appendChild(num);
+          inspect.appendChild(thumbnail(v, 'slot-thumbnail'));
 
           const rm = document.createElement('button');
           rm.type = 'button';
@@ -743,25 +738,14 @@ window.MRC = window.MRC || {};
             removeVehicle(v.key);
           });
 
-          head.appendChild(numWrap);
-          head.appendChild(rm);
-
           const title = document.createElement('div');
           title.className = 'slot-name';
           title.textContent = v.name;
 
-          const subtitle = document.createElement('div');
-          subtitle.className = 'slot-subtitle';
-          subtitle.textContent = v.subtitle;
-
-          slot.appendChild(head);
-          slot.appendChild(title);
-          slot.appendChild(subtitle);
-
-          slot.addEventListener('click', function (e) {
-            if (e && e.target && e.target.classList && e.target.classList.contains('slot-remove')) return;
-            inspectVehicle(v.key);
-          });
+          inspect.appendChild(title);
+          inspect.addEventListener('click', function () { inspectVehicle(v.key); });
+          slot.appendChild(inspect);
+          slot.appendChild(rm);
         } else {
           const emptyNum = document.createElement('span');
           emptyNum.className = 'slot-num';
@@ -778,7 +762,18 @@ window.MRC = window.MRC || {};
     }
 
     function syncSelectionUI() {
-      renderGrid();
+      // Updating a lineup should not destroy the focused card or reset scroll.
+      if (elGrid) {
+        for (const card of elGrid.children) {
+          const key = card.getAttribute('data-key');
+          if (!key) continue;
+          const index = selectedKeys.indexOf(key);
+          card.classList.toggle('inspected', key === inspectedKey);
+          card.classList.toggle('selected', index >= 0);
+          card.setAttribute('aria-pressed', String(index >= 0));
+          card.querySelector('.v-slot-pill').textContent = index >= 0 ? 'P' + (index + 1) : '';
+        }
+      }
       renderInspector();
       renderDock();
     }
@@ -888,7 +883,7 @@ window.MRC = window.MRC || {};
           const activeEl = (typeof document !== 'undefined') ? document.activeElement : null;
           if (activeEl && activeEl === elSearch) return;
           const tag = activeEl && activeEl.tagName ? String(activeEl.tagName).toUpperCase() : '';
-          if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
           if (typeof e.preventDefault === 'function') e.preventDefault();
           launchSelected();
         }
@@ -905,6 +900,7 @@ window.MRC = window.MRC || {};
         document.body.classList.add('lobby-open');
       }
       renderCategories();
+      renderGrid();
       syncSelectionUI();
       preview.start();
     }
@@ -918,8 +914,6 @@ window.MRC = window.MRC || {};
     }
 
     renderPresets();
-    renderCategories();
-    syncSelectionUI();
 
     return {
       open: open,

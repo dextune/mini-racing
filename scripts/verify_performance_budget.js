@@ -561,6 +561,38 @@ for (let i = 0; i < fallbackVehicles.length; i++) {
 if (!global.document.body.classList.contains('lobby-open')) {
   throw new Error('Expected initial boot to start in lobby (body.classList.contains("lobby-open") === true)');
 }
+// The 3D inspector is independent of the still images used on every card and slot.
+const thumbs = new Set();
+const grid = els['lobby-grid'];
+const slots = els['lobby-slots'];
+function checkThumbnail(item) {
+  const key = item.getAttribute('data-key');
+  const img = item.querySelector('img');
+  const file = 'assets/thumbnails/' + key + '.webp';
+  if (!keySet.has(key) || !img || img.src !== file) {
+    throw new Error('Mismatched thumbnail for ' + key);
+  }
+  return file;
+}
+for (const item of grid.children) {
+  const bytes = fs.readFileSync(path.join(rootDir, checkThumbnail(item)));
+  if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WEBP') {
+    throw new Error('Invalid thumbnail for ' + item.getAttribute('data-key'));
+  }
+  thumbs.add(require('node:crypto').createHash('sha256').update(bytes).digest('hex'));
+}
+if (thumbs.size !== catalog.length || grid.children.length !== catalog.length || slots.children.length !== 5) {
+  throw new Error('Expected 56 unique thumbnails and 5 starting grid slots');
+}
+for (const slot of slots.children) checkThumbnail(slot);
+slots.children[0].querySelector('.slot-remove').click();
+if (slots.children[4].querySelector('img')) throw new Error('Empty slot kept a stale thumbnail');
+const replacement = grid.children.find(card => card.getAttribute('aria-pressed') === 'false');
+replacement.click();
+if (checkThumbnail(slots.children[4]) !== checkThumbnail(replacement)) {
+  throw new Error('Starting grid did not follow vehicle selection');
+}
+
 if (els['btn-fx'].textContent !== 'FX: FAST') {
   throw new Error('Expected startup FX mode to be FX: FAST, got ' + els['btn-fx'].textContent);
 }
@@ -744,6 +776,7 @@ verifyBinaryFleet().then(binaryFleet => console.log(JSON.stringify({
   gateStatus: 'PASSED',
   modulesLoaded: moduleOrder.length,
   catalogCount: catalog.length,
+  uniqueThumbnails: thumbs.size,
   catalogUniqueKeys: keySet.size,
   all49StandInsVerified: true,
   proceduralSweep: {
