@@ -3,7 +3,7 @@
  * Crisp Restitution Wall-Tap Rebound, Mass-Weighted 2-Body Collision Solver & Special-Node Animator (`MRC.Physics`):
  * - Supports dynamic fleet hot-swapping via `setFleet(newFleet)` without recreating the physics system.
  * - Reads per-vehicle `schema.massSpec` (falling back to `MASS_SPECS` / `DEFAULT_MASS_SPEC`) across all 56 vehicles.
- * - Animates procedural `specialNodes` (`beacon`, `mixerDrum`, `armPivot`, `sweeperBrush`, `radarDish`)
+ * - Animates model `specialNodes` (`beacon`, `mixerDrum`, `armPivot`, `sweeperBrush`, `radarDish`)
  *   and drives `schema.steamAnchors` & `schema.dieselStackTip` emitters for any vehicle that defines them!
  */
 window.MRC = window.MRC || {};
@@ -242,7 +242,11 @@ window.MRC = window.MRC || {};
       const counterSteer = clamp(state.slip * 0.88, -0.62, 0.62);
       for (let i = 0; i < carObj.frontPivots.length; i++) carObj.frontPivots[i].rotation.y = counterSteer;
       state.wheelSpin = (state.wheelSpin - dt * 42 * speedRatio) % TAU;
-      for (let i = 0; i < carObj.wheels.length; i++) carObj.wheels[i].rotation.z = state.wheelSpin;
+      for (let i = 0; i < carObj.wheels.length; i++) {
+        const wheel = carObj.wheels[i];
+        const radius = wheel.userData.radius;
+        wheel.rotation.z = radius ? (wheel.rotation.z - dt * state.speed / radius) % TAU : state.wheelSpin;
+      }
 
       // GLB Animated Sub-Nodes (POJANGMACHA & POWER TILLER)
       if (carObj.lanternsNode) {
@@ -260,7 +264,7 @@ window.MRC = window.MRC || {};
         carObj.trailerPivotNode.rotation.y = state.trailerYaw;
       }
 
-      // Procedural Special Vehicle Animated Sub-Nodes
+      // Shared GLB and fallback joints
       if (carObj.specialNodes) {
         const sn = carObj.specialNodes;
         if (sn.beacon) {
@@ -275,6 +279,12 @@ window.MRC = window.MRC || {};
         if (sn.sweeperBrush) {
           sn.sweeperBrush.rotation.y = (sn.sweeperBrush.rotation.y + dt * 9.0) % TAU;
         }
+        if (sn.headerReel) sn.headerReel.rotation.z = (sn.headerReel.rotation.z - dt * 5) % TAU;
+        if (sn.roller) sn.roller.rotation.z = (sn.roller.rotation.z - dt * state.speed / 0.225) % TAU;
+        if (sn.brushLeft) sn.brushLeft.rotation.y = (sn.brushLeft.rotation.y + dt * 9) % TAU;
+        if (sn.brushRight) sn.brushRight.rotation.y = (sn.brushRight.rotation.y - dt * 9) % TAU;
+        if (sn.fan) sn.fan.rotation.x = (sn.fan.rotation.x + dt * 16) % TAU;
+        if (sn.propeller) sn.propeller.rotation.x = (sn.propeller.rotation.x + dt * 11) % TAU;
         if (sn.radarDish) {
           sn.radarDish.rotation.y = Math.sin(t * 1.4 + idx) * 0.8;
         }

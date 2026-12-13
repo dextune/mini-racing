@@ -1,6 +1,6 @@
 /**
  * AAA Racing-Game Vehicle Selection Garage Lobby (`MRC.Lobby`):
- * - 56-vehicle searchable, category-filtered motorsport grid (`ALL`, 6 Korean categories with live counts)
+ * - 56-vehicle searchable, category-filtered motorsport grid (`ALL`, 6 categories with live counts)
  * - Right-side Live 3D Showroom Turntable (`#lobby-preview-canvas`) with drag-to-spin, auto-fit tall-vehicle
  *   camera framing, warm + cool dual rim lights, and 4 animated spec bars
  * - Bottom 5-Slot Starting Grid Dock (`P1..P5` with click-to-inspect), active-synced Presets (`data-preset`),
@@ -16,12 +16,12 @@ window.MRC = window.MRC || {};
   const MAX_SLOTS = 5;
 
   const FALLBACK_CATEGORIES = [
-    { id: 'street',    label: '길거리·노점' },
-    { id: 'heavy',     label: '중장비·건설' },
-    { id: 'rural',     label: '농촌·특수' },
-    { id: 'emergency', label: '긴급·공공' },
-    { id: 'rare',      label: '희귀·이색' },
-    { id: 'rally',     label: '랠리·스포츠' }
+    { id: 'street',    label: 'STREET FOOD' },
+    { id: 'heavy',     label: 'HEAVY' },
+    { id: 'rural',     label: 'FARM' },
+    { id: 'emergency', label: 'CIVIC' },
+    { id: 'rare',      label: 'RARE' },
+    { id: 'rally',     label: 'RALLY' }
   ];
 
   function clampStat(v) {
@@ -49,24 +49,8 @@ window.MRC = window.MRC || {};
     };
   }
 
-  function deriveBadge(raw) {
-    if (raw.badge) return String(raw.badge).toUpperCase();
-    const paths = (MRC.Config && MRC.Config.MODEL_PATHS) || {};
-    if (paths[raw.key]) return 'GLB';
-    const cat = String(raw.category || '').toLowerCase();
-    if (cat.indexOf('heavy') >= 0 || cat.indexOf('중장비') >= 0) return 'HEAVY';
-    if (cat.indexOf('rare') >= 0 || cat.indexOf('희귀') >= 0) return 'RARE';
-    if (cat.indexOf('rally') >= 0 || cat.indexOf('랠리') >= 0) return 'RALLY';
-    return 'SPECIAL';
-  }
-
   function badgeClassFor(badge) {
-    const b = String(badge || 'SPECIAL').toUpperCase();
-    if (b === 'GLB') return 'badge-glb';
-    if (b === 'HEAVY') return 'badge-heavy';
-    if (b === 'RARE') return 'badge-rare';
-    if (b === 'RALLY') return 'badge-rally';
-    return 'badge-special';
+    return 'badge-' + String(badge || 'SPECIAL').toLowerCase();
   }
 
   function getCatalogData() {
@@ -86,12 +70,11 @@ window.MRC = window.MRC || {};
       return {
         key: raw.key,
         name: raw.name || raw.key,
-        nameKr: raw.nameKr || raw.krName || raw.name || raw.key,
+        subtitle: raw.subtitle || '',
         tagline: raw.tagline || raw.desc || raw.description || 'Special drift-tuned diorama racer',
         color: raw.color || '#E8AE68',
         category: raw.category || 'rally',
-        categoryKr: raw.categoryKr || '',
-        badge: deriveBadge(raw),
+        badge: raw.badge || 'SPECIAL',
         stats: deriveStats(raw),
         raw: raw
       };
@@ -108,7 +91,7 @@ window.MRC = window.MRC || {};
         } else if (c && (c.id || c.key || c.label)) {
           const cid = c.id || c.key || c.label;
           if (String(cid).toUpperCase() !== 'ALL') {
-            categories.push({ id: cid, label: c.label || c.nameKr || c.name || cid });
+            categories.push({ id: cid, label: c.label || c.name || cid });
           }
         }
       });
@@ -122,7 +105,7 @@ window.MRC = window.MRC || {};
         catMod.PRESETS.forEach(function (p, idx) {
           if (p && Array.isArray(p.keys) && p.keys.length) {
             const pid = p.id || p.key || ('preset_' + idx);
-            presets.push({ id: String(pid), label: p.label || p.nameKr || p.name || pid, keys: p.keys.slice(0, MAX_SLOTS) });
+            presets.push({ id: String(pid), label: p.label || p.name || pid, keys: p.keys.slice(0, MAX_SLOTS) });
           }
         });
       } else if (typeof catMod.PRESETS === 'object') {
@@ -132,7 +115,7 @@ window.MRC = window.MRC || {};
             presets.push({ id: String(pk), label: pk, keys: val.slice(0, MAX_SLOTS) });
           } else if (val && Array.isArray(val.keys) && val.keys.length) {
             const pid = val.id || pk;
-            presets.push({ id: String(pid), label: val.label || val.nameKr || val.name || pk, keys: val.keys.slice(0, MAX_SLOTS) });
+            presets.push({ id: String(pid), label: val.label || val.name || pk, keys: val.keys.slice(0, MAX_SLOTS) });
           }
         });
       }
@@ -148,10 +131,9 @@ window.MRC = window.MRC || {};
   function matchesCategory(v, cat) {
     if (!cat || cat.id === 'ALL') return true;
     const vc = String(v.category || '').toLowerCase();
-    const vck = String(v.categoryKr || '').toLowerCase();
     const cid = String(cat.id || '').toLowerCase();
     const clab = String(cat.label || '').toLowerCase();
-    return vc === cid || vc === clab || vck === cid || vck === clab;
+    return vc === cid || vc === clab;
   }
 
   function sameKeySet(a, b) {
@@ -200,7 +182,7 @@ window.MRC = window.MRC || {};
       };
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(2, Math.max(1.5, window.devicePixelRatio || 1)));
     if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
     if (THREE.ACESFilmicToneMapping) renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
@@ -239,14 +221,14 @@ window.MRC = window.MRC || {};
     scene.add(turntable);
 
     const discMat = new THREE.MeshStandardMaterial({
-      color: 0x151A22, roughness: 0.42, metalness: 0.65
+      color: new THREE.Color(0x262E3A).convertSRGBToLinear(), roughness: 0.80, metalness: 0.35
     });
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.26, 1.32, 0.08, 40), discMat);
     disc.position.y = -0.04;
     turntable.add(disc);
 
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xE8AE68, transparent: true, opacity: 0.72
+      color: new THREE.Color(0xE8AE68).convertSRGBToLinear(), toneMapped: false, transparent: true, opacity: 0.72
     });
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.20, 1.245, 48), ringMat);
     ring.rotation.x = -Math.PI * 0.5;
@@ -256,8 +238,7 @@ window.MRC = window.MRC || {};
     const vehicleHolder = new THREE.Group();
     turntable.add(vehicleHolder);
 
-    const gltfLoader = (typeof THREE.GLTFLoader === 'function') ? new THREE.GLTFLoader() : null;
-    const glbCache = {};
+    let previewMesh = null;
     let activeKey = null;
     let rafId = null;
     let lastTs = 0;
@@ -291,36 +272,14 @@ window.MRC = window.MRC || {};
       }
     }
 
-    function buildFallbackMesh(v) {
-      const g = new THREE.Group();
-      const col = new THREE.Color(v.color || '#E8AE68');
-      const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.35 });
-      const glassMat = new THREE.MeshStandardMaterial({ color: 0x1A2838, roughness: 0.15, metalness: 0.75 });
-      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1A1D22, roughness: 0.85, metalness: 0.1 });
-
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.34, 0.74), bodyMat);
-      chassis.position.y = 0.28;
-      g.add(chassis);
-
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.30, 0.64), glassMat);
-      cabin.position.set(-0.08, 0.56, 0);
-      g.add(cabin);
-
-      const wGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.11, 16);
-      wGeo.rotateX(Math.PI * 0.5);
-      [[0.46, 0.15, 0.38], [0.46, 0.15, -0.38], [-0.46, 0.15, 0.38], [-0.46, 0.15, -0.38]].forEach(function (p) {
-        const w = new THREE.Mesh(wGeo, wheelMat);
-        w.position.set(p[0], p[1], p[2]);
-        g.add(w);
-      });
-      return g;
-    }
-
     function mountCenteredMesh(mesh) {
       while (vehicleHolder.children.length > 0) {
         vehicleHolder.remove(vehicleHolder.children[0]);
       }
       if (!mesh) return;
+      // Detach the first fit before remeasuring the asynchronously loaded model.
+      if (mesh.parent) mesh.parent.remove(mesh);
+      mesh.position.set(0, 0, 0);
       mesh.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(mesh);
       if (!box.isEmpty()) {
@@ -333,8 +292,8 @@ window.MRC = window.MRC || {};
         // (double_decker, crane_truck, ladder_truck, etc.) never clip the top edge.
         const horizSpan = Math.max(size.x, size.z, 0.5);
         const vertSpan = Math.max(size.y, 0.35);
-        const scaleByHoriz = 1.72 / horizSpan;
-        const scaleByHeight = 1.12 / vertSpan;
+        const scaleByHoriz = 1.92 / horizSpan;
+        const scaleByHeight = 1.27 / vertSpan;
         const scale = Math.min(1.28, Math.max(0.42, Math.min(scaleByHoriz, scaleByHeight)));
 
         const wrapper = new THREE.Group();
@@ -346,7 +305,7 @@ window.MRC = window.MRC || {};
         const fittedH = vertSpan * scale;
         const fittedW = horizSpan * scale;
         camLookY = Math.min(0.56, Math.max(0.32, fittedH * 0.48));
-        camDist = Math.max(4.15, fittedH * 3.75, fittedW * 2.25);
+        camDist = Math.max(3.65, fittedH * 3.1, fittedW * 1.96);
         updatePreviewCamera();
       } else {
         vehicleHolder.add(mesh);
@@ -359,35 +318,16 @@ window.MRC = window.MRC || {};
     function setVehicle(v) {
       if (!v || v.key === activeKey) return;
       activeKey = v.key;
-      const keyForLoad = v.key;
-
-      let mesh = null;
-      if (MRC.SpecialVehicleBuilder && typeof MRC.SpecialVehicleBuilder.buildPreviewMesh === 'function') {
-        try {
-          mesh = MRC.SpecialVehicleBuilder.buildPreviewMesh(v.raw || v, engine, MAT);
-        } catch (_) {
-          mesh = null;
-        }
+      if (previewMesh) {
+        previewMesh.userData.modelSlot.userData.disposed = true;
+        MRC.AssetLoader.disposeStandIn(previewMesh);
       }
-      if (!mesh) mesh = buildFallbackMesh(v);
-      mountCenteredMesh(mesh);
-
-      // If vehicle has a real Blender GLB model, hydrate it smoothly on top of the turntable
-      const modelPaths = (MRC.Config && MRC.Config.MODEL_PATHS) || {};
-      const glbUrl = modelPaths[v.key];
-      if (glbUrl && gltfLoader) {
-        if (glbCache[v.key]) {
-          mountCenteredMesh(glbCache[v.key].clone(true));
-        } else {
-          gltfLoader.load(glbUrl, function (gltf) {
-            if (!gltf || !gltf.scene) return;
-            glbCache[keyForLoad] = gltf.scene;
-            if (activeKey === keyForLoad) {
-              mountCenteredMesh(gltf.scene.clone(true));
-            }
-          }, undefined, function () {});
-        }
-      }
+      // Share the race cache and keep the original vehicles' external wheels.
+      // A cache hit can call onReady before buildPreviewMesh returns.
+      previewMesh = MRC.SpecialVehicleBuilder.buildPreviewMesh(v.raw, engine, MAT, function (ready) {
+        if (ready === previewMesh) mountCenteredMesh(ready);
+      });
+      mountCenteredMesh(previewMesh);
     }
 
     function tick(ts) {
@@ -454,8 +394,8 @@ window.MRC = window.MRC || {};
     const elInspectBadge = document.getElementById('inspect-badge');
     const elInspectSlotTag = document.getElementById('inspect-slot-tag');
     const elInspectSwatch = document.getElementById('inspect-swatch');
-    const elInspectNameKr = document.getElementById('inspect-name-kr');
-    const elInspectNameEn = document.getElementById('inspect-name-en');
+    const elInspectName = document.getElementById('inspect-name');
+    const elInspectSubtitle = document.getElementById('inspect-subtitle');
     const elInspectTagline = document.getElementById('inspect-tagline');
     const elBtnInspectToggle = document.getElementById('btn-inspect-toggle');
     const elDock = document.getElementById('lobby-dock');
@@ -477,7 +417,7 @@ window.MRC = window.MRC || {};
     const preview = createTurntablePreview(elPreviewCanvas, engine, MAT);
 
     if (elSubtitle) {
-      elSubtitle.textContent = 'SPECIAL GARAGE · ' + vehicles.length + ' VEHICLES';
+      elSubtitle.textContent = 'GARAGE · ' + vehicles.length + ' VEHICLES';
     }
 
     function normalizeKeys(keys) {
@@ -517,13 +457,10 @@ window.MRC = window.MRC || {};
       return vehicles.filter(function (v) {
         if (!matchesCategory(v, activeCatObj)) return false;
         if (!q) return true;
-        return (
-          v.nameKr.toLowerCase().indexOf(q) >= 0 ||
-          v.name.toLowerCase().indexOf(q) >= 0 ||
-          v.key.toLowerCase().indexOf(q) >= 0 ||
-          v.tagline.toLowerCase().indexOf(q) >= 0 ||
-          v.badge.toLowerCase().indexOf(q) >= 0
-        );
+        if (MRC.VehicleCatalog && MRC.VehicleCatalog.matchesSearch) {
+          return MRC.VehicleCatalog.matchesSearch(v, q);
+        }
+        return v.name.toLowerCase().includes(q) || v.key.toLowerCase().includes(q);
       });
     }
 
@@ -596,6 +533,20 @@ window.MRC = window.MRC || {};
       syncPresetActiveState();
     }
 
+    // Share small pre-rendered stills between the catalog and the starting grid.
+    // The inspector remains the only live 3D preview.
+    function thumbnail(v, className) {
+      const image = document.createElement('img');
+      image.className = className;
+      image.alt = ''; // The adjacent vehicle name already labels the control.
+      image.width = 320;
+      image.height = 192;
+      image.draggable = false;
+      image.decoding = 'async';
+      image.src = MRC.thumbnails ? MRC.thumbnails[v.key] : 'assets/thumbnails/' + v.key + '.webp';
+      return image;
+    }
+
     function renderGrid() {
       if (!elGrid) return;
       const list = getFilteredVehicles();
@@ -603,13 +554,14 @@ window.MRC = window.MRC || {};
         elGridCount.textContent = 'SHOWING ' + list.length + ' / ' + vehicles.length + ' VEHICLES';
       }
 
+      elGrid.scrollTop = 0;
       elGrid.textContent = '';
       if (elGrid.children && elGrid.children.length) elGrid.children.length = 0;
 
       if (!list.length) {
         const empty = document.createElement('div');
         empty.className = 'lobby-empty';
-        empty.textContent = '검색 조건에 맞는 차량이 없습니다.';
+        empty.textContent = 'No vehicles match your search. Try a different name or category.';
         elGrid.appendChild(empty);
         return;
       }
@@ -623,14 +575,7 @@ window.MRC = window.MRC || {};
         card.type = 'button';
         card.className = 'v-card' + (isSelected ? ' selected' : '') + (isInspected ? ' inspected' : '');
         card.setAttribute('data-key', v.key);
-        if (card.style && typeof card.style.setProperty === 'function') {
-          card.style.setProperty('--v-color', v.color);
-        }
-
-        const stripe = document.createElement('div');
-        stripe.className = 'v-card-stripe';
-        if (stripe.style) stripe.style.backgroundColor = v.color;
-
+        card.setAttribute('aria-pressed', String(isSelected));
         const body = document.createElement('div');
         body.className = 'v-card-body';
 
@@ -648,13 +593,9 @@ window.MRC = window.MRC || {};
         top.appendChild(badge);
         top.appendChild(slotPill);
 
-        const nmKr = document.createElement('div');
-        nmKr.className = 'v-name-kr';
-        nmKr.textContent = v.nameKr;
-
-        const nmEn = document.createElement('div');
-        nmEn.className = 'v-name-en';
-        nmEn.textContent = v.name;
+        const title = document.createElement('div');
+        title.className = 'v-name';
+        title.textContent = v.name;
 
         const mini = document.createElement('div');
         mini.className = 'v-mini-stats';
@@ -693,11 +634,10 @@ window.MRC = window.MRC || {};
         mini.appendChild(s2);
 
         body.appendChild(top);
-        body.appendChild(nmKr);
-        body.appendChild(nmEn);
+        body.appendChild(thumbnail(v, 'v-thumbnail'));
+        body.appendChild(title);
         body.appendChild(mini);
 
-        card.appendChild(stripe);
         card.appendChild(body);
 
         card.addEventListener('mouseenter', function () { inspectVehicle(v.key); });
@@ -730,8 +670,8 @@ window.MRC = window.MRC || {};
       if (elInspectSwatch && elInspectSwatch.style) {
         elInspectSwatch.style.backgroundColor = v.color;
       }
-      if (elInspectNameKr) elInspectNameKr.textContent = v.nameKr;
-      if (elInspectNameEn) elInspectNameEn.textContent = v.name;
+      if (elInspectName) elInspectName.textContent = v.name;
+      if (elInspectSubtitle) elInspectSubtitle.textContent = v.subtitle;
       if (elInspectTagline) elInspectTagline.textContent = v.tagline;
 
       ['speed', 'drift', 'weight', 'chaos'].forEach(function (statName) {
@@ -742,7 +682,7 @@ window.MRC = window.MRC || {};
       });
 
       if (elBtnInspectToggle) {
-        elBtnInspectToggle.textContent = isSelected ? '✓ 출전 명단에서 제거' : '+ 출전 슬롯에 추가';
+        elBtnInspectToggle.textContent = isSelected ? '− Remove from grid' : '+ Add to grid';
         elBtnInspectToggle.classList.toggle('is-selected', isSelected);
       }
 
@@ -754,7 +694,7 @@ window.MRC = window.MRC || {};
       const isReady = count === MAX_SLOTS;
 
       if (elCounter) {
-        elCounter.textContent = count + ' / ' + MAX_SLOTS + (isReady ? ' READY' : ' SELECT');
+        elCounter.textContent = count + ' / ' + MAX_SLOTS + (isReady ? ' READY' : ' SELECTED');
         elCounter.classList.toggle('ready', isReady);
       }
 
@@ -778,52 +718,34 @@ window.MRC = window.MRC || {};
 
         if (v) {
           slot.setAttribute('data-key', v.key);
-          slot.setAttribute('role', 'button');
-          slot.setAttribute('tabindex', '0');
-
-          const head = document.createElement('div');
-          head.className = 'slot-head';
-
-          const numWrap = document.createElement('div');
-          numWrap.className = 'slot-num-wrap';
+          const inspect = document.createElement('button');
+          inspect.type = 'button';
+          inspect.className = 'slot-inspect';
+          inspect.setAttribute('aria-label', 'Inspect P' + (i + 1) + ' ' + v.name);
           const num = document.createElement('span');
           num.className = 'slot-num';
           num.textContent = 'P' + (i + 1);
-          const sw = document.createElement('span');
-          sw.className = 'slot-swatch';
-          if (sw.style) sw.style.backgroundColor = v.color;
-          numWrap.appendChild(num);
-          numWrap.appendChild(sw);
+          inspect.appendChild(num);
+          inspect.appendChild(thumbnail(v, 'slot-thumbnail'));
 
           const rm = document.createElement('button');
           rm.type = 'button';
           rm.className = 'slot-remove';
-          rm.setAttribute('aria-label', v.nameKr + ' 제거');
+          rm.setAttribute('aria-label', 'Remove ' + v.name + ' from grid');
           rm.textContent = '×';
           rm.addEventListener('click', function (e) {
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
             removeVehicle(v.key);
           });
 
-          head.appendChild(numWrap);
-          head.appendChild(rm);
+          const title = document.createElement('div');
+          title.className = 'slot-name';
+          title.textContent = v.name;
 
-          const nmKr = document.createElement('div');
-          nmKr.className = 'slot-name-kr';
-          nmKr.textContent = v.nameKr;
-
-          const nmEn = document.createElement('div');
-          nmEn.className = 'slot-name-en';
-          nmEn.textContent = v.name;
-
-          slot.appendChild(head);
-          slot.appendChild(nmKr);
-          slot.appendChild(nmEn);
-
-          slot.addEventListener('click', function (e) {
-            if (e && e.target && e.target.classList && e.target.classList.contains('slot-remove')) return;
-            inspectVehicle(v.key);
-          });
+          inspect.appendChild(title);
+          inspect.addEventListener('click', function () { inspectVehicle(v.key); });
+          slot.appendChild(inspect);
+          slot.appendChild(rm);
         } else {
           const emptyNum = document.createElement('span');
           emptyNum.className = 'slot-num';
@@ -840,7 +762,18 @@ window.MRC = window.MRC || {};
     }
 
     function syncSelectionUI() {
-      renderGrid();
+      // Updating a lineup should not destroy the focused card or reset scroll.
+      if (elGrid) {
+        for (const card of elGrid.children) {
+          const key = card.getAttribute('data-key');
+          if (!key) continue;
+          const index = selectedKeys.indexOf(key);
+          card.classList.toggle('inspected', key === inspectedKey);
+          card.classList.toggle('selected', index >= 0);
+          card.setAttribute('aria-pressed', String(index >= 0));
+          card.querySelector('.v-slot-pill').textContent = index >= 0 ? 'P' + (index + 1) : '';
+        }
+      }
       renderInspector();
       renderDock();
     }
@@ -884,7 +817,7 @@ window.MRC = window.MRC || {};
         return;
       }
       if (selectedKeys.length >= MAX_SLOTS) {
-        showToast('5대가 모두 선택되었습니다 — 슬롯에서 해제 후 선택하세요');
+        showToast('Grid full. Remove a vehicle to make room.');
         return;
       }
       selectedKeys.push(key);
@@ -893,7 +826,7 @@ window.MRC = window.MRC || {};
 
     function launchSelected() {
       if (selectedKeys.length !== MAX_SLOTS) {
-        showToast('출전할 차량 5대를 모두 선택해 주세요');
+        showToast('Choose 5 vehicles to start the race.');
         return;
       }
       hasLaunchedOnce = true;
@@ -950,7 +883,7 @@ window.MRC = window.MRC || {};
           const activeEl = (typeof document !== 'undefined') ? document.activeElement : null;
           if (activeEl && activeEl === elSearch) return;
           const tag = activeEl && activeEl.tagName ? String(activeEl.tagName).toUpperCase() : '';
-          if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
           if (typeof e.preventDefault === 'function') e.preventDefault();
           launchSelected();
         }
@@ -967,6 +900,7 @@ window.MRC = window.MRC || {};
         document.body.classList.add('lobby-open');
       }
       renderCategories();
+      renderGrid();
       syncSelectionUI();
       preview.start();
     }
@@ -980,8 +914,6 @@ window.MRC = window.MRC || {};
     }
 
     renderPresets();
-    renderCategories();
-    syncSelectionUI();
 
     return {
       open: open,

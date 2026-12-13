@@ -636,6 +636,8 @@ window.MRC = window.MRC || {};
           mTr.setMatrixAt(i, d.matrix); m1.setMatrixAt(i, d.matrix);
         }
         [mTr, m1].forEach(function (m) { m.instanceMatrix.needsUpdate = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); });
+        MRC.Batcher.trackScenery(mTr);
+        MRC.Batcher.trackScenery(m1);
         blenderEnvRegistry.pines.push({ trunk: mTr, foliage: m1, extra: [], list: list });
       }
 
@@ -662,6 +664,8 @@ window.MRC = window.MRC || {};
           }
         }
         mTr.instanceMatrix.needsUpdate = true; mCr.instanceMatrix.needsUpdate = true; mTr.matrixAutoUpdate = false; mTr.updateMatrix(); mCr.matrixAutoUpdate = false; mCr.updateMatrix(); scene.add(mTr, mCr);
+        MRC.Batcher.trackScenery(mTr);
+        MRC.Batcher.trackScenery(mCr);
         blenderEnvRegistry.broadleaf.push({ trunk: mTr, crown: mCr, mat: mat, list: list });
       }
 
@@ -686,6 +690,7 @@ window.MRC = window.MRC || {};
         im.instanceMatrix.needsUpdate = true;
         im.matrixAutoUpdate = false; im.updateMatrix();
         scene.add(im);
+        MRC.Batcher.trackScenery(im);
         return im;
       }
 

@@ -4,8 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mini Racing — 3D Drift Diorama</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" />
   <link rel="stylesheet" href="css/tokens.css" />
   <link rel="stylesheet" href="css/hud.css" />
   <link rel="stylesheet" href="css/lobby.css" />
@@ -68,14 +66,14 @@
         <div class="lobby-header-top">
           <div class="lobby-brand">
             <h1 class="lobby-title">MINI RACING</h1>
-            <span class="lobby-subtitle" id="lobby-subtitle">SPECIAL GARAGE · 56 VEHICLES</span>
+            <span class="lobby-subtitle" id="lobby-subtitle">GARAGE · 56 VEHICLES</span>
           </div>
           <div class="lobby-search-wrap">
             <svg class="lobby-search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
               <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2" />
               <path d="M13.8 13.8L18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
             </svg>
-            <input type="search" id="lobby-search" class="lobby-search" placeholder="차량 검색 (굴삭기, 뻥튀기, 붕어빵...)" autocomplete="off" />
+            <input type="search" id="lobby-search" class="lobby-search" aria-label="Search vehicles" placeholder="Search vehicles or categories" autocomplete="off" />
           </div>
         </div>
         <div class="lobby-cats" id="lobby-cats" role="tablist" aria-label="Vehicle Categories"></div>
@@ -84,28 +82,28 @@
       <div class="lobby-body">
         <div class="lobby-grid-pane">
           <div class="lobby-grid-meta">
-            <span id="lobby-grid-count">SHOWING <strong>56</strong> / 56 VEHICLES</span>
-            <span>클릭하여 출전 슬롯 추가/해제 · 최대 5대</span>
+            <span id="lobby-grid-count" aria-live="polite">SHOWING <strong>56</strong> / 56 VEHICLES</span>
+            <span>Select 5 vehicles to race</span>
           </div>
           <div class="lobby-grid" id="lobby-grid"></div>
         </div>
 
         <aside class="lobby-inspector" id="lobby-inspector" aria-label="Vehicle Showcase and Specs">
           <div class="inspector-stage">
-            <canvas id="lobby-preview-canvas" width="344" height="184"></canvas>
+            <canvas id="lobby-preview-canvas" aria-label="Rotating vehicle preview" width="344" height="184"></canvas>
             <div class="inspector-stage-overlay">
               <span class="v-badge badge-special" id="inspect-badge">SPECIAL</span>
               <span class="inspector-stage-slot" id="inspect-slot-tag">P1</span>
             </div>
-            <div class="inspector-turntable-label">LIVE 3D SHOWROOM · 360°</div>
+            <div class="inspector-turntable-label">DRAG TO ROTATE · 360°</div>
           </div>
 
           <div class="inspector-head">
             <div class="inspector-name-row">
               <span class="inspector-swatch" id="inspect-swatch"></span>
-              <h2 class="inspector-name-kr" id="inspect-name-kr">—</h2>
+              <h2 class="inspector-name" id="inspect-name">—</h2>
             </div>
-            <div class="inspector-name-en" id="inspect-name-en">—</div>
+            <div class="inspector-subtitle" id="inspect-subtitle">—</div>
             <p class="inspector-tagline" id="inspect-tagline">—</p>
           </div>
 
@@ -132,7 +130,7 @@
             </div>
           </div>
 
-          <button type="button" class="btn-inspect-toggle" id="btn-inspect-toggle">+ 출전 슬롯에 추가</button>
+          <button type="button" class="btn-inspect-toggle" id="btn-inspect-toggle">+ Add to grid</button>
         </aside>
       </div>
 
@@ -143,8 +141,8 @@
             <span class="dock-counter ready" id="lobby-counter">5 / 5 READY</span>
           </div>
           <div class="dock-presets" id="lobby-presets">
-            <button type="button" class="dock-util-btn" id="btn-lobby-random">랜덤 5대</button>
-            <button type="button" class="dock-util-btn danger" id="btn-lobby-clear">비우기</button>
+            <button type="button" class="dock-util-btn" id="btn-lobby-random">Random 5</button>
+            <button type="button" class="dock-util-btn danger" id="btn-lobby-clear">Clear</button>
           </div>
         </div>
         <div class="dock-bottom-row">
@@ -156,9 +154,9 @@
     <div class="lobby-toast" id="lobby-toast" role="status" aria-live="polite"></div>
   </section>
 
-  <!-- External 3D Runtime -->
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <!-- Three.js r128 runtime -->
+  <script defer src="vendor/three.min.js"></script>
+  <script defer src="vendor/GLTFLoader.js"></script>
 
   <!-- Commonized Scale-Proof Drift Engine -->
   <script defer src="js/core/math.js"></script>

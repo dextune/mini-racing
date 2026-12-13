@@ -2,7 +2,7 @@
  * Schema-Driven Dynamic 56-Vehicle Fleet Factory & Unified Single-Draw-Call GPU Particle Pools:
  * - Zero duplicated wheel/headbeam/shadow/booster code across all 56 vehicles!
  * - Dynamically spawns any 5-car lineup (`spawnFleet(selectedKeys)`) on a crisp staggered grid,
- *   routing GLB vehicles to fallback+hydration and all 49 special vehicles to `MRC.SpecialVehicleBuilder`.
+ *   showing the procedural stand-in until each asynchronous model is ready.
  * - Cleanly despawns fleets (`despawnFleet(fleet)`) without disposing shared `MRC.Registry` or `MAT` resources.
  * - Unified Ring-Buffer GPU Particle Systems:
  *   1. Volumetric Thermal/Nitro Exhaust Fire (`firePoints`) + Embers (`embPoints`)
@@ -367,7 +367,7 @@ window.MRC = window.MRC || {};
     }
 
     // =========================================================================
-    // 3. UNIFIED DATA-DRIVEN VEHICLE BUILDER (GLB + 49 Procedural Special Vehicles!)
+    // 3. UNIFIED VEHICLE BUILDER
     // =========================================================================
     function buildVehicleFromSchema(schema) {
       const car = new THREE.Group();
@@ -376,15 +376,14 @@ window.MRC = window.MRC || {};
       body.add(modelSlot);
       car.add(body);
 
-      const hasGlb = Boolean(schema.glbKey && MRC.Config.MODEL_PATHS[schema.glbKey]);
       let specialNodes = null;
-
-      if (hasGlb) {
-        populateFallbackShell(schema.glbKey, modelSlot);
-      } else if (MRC.SpecialVehicleBuilder && typeof MRC.SpecialVehicleBuilder.buildVehicleBody === 'function') {
-        specialNodes = MRC.SpecialVehicleBuilder.buildVehicleBody(schema, modelSlot, engine, MAT);
-      } else {
-        populateFallbackShell(schema.key, modelSlot);
+      const cached = MRC.AssetLoader.hasCachedWheels(schema.glbKey);
+      if (!cached) {
+        if (MRC.SpecialVehicleBuilder && MRC.SpecialVehicleBuilder.SUPPORTED_KEYS.includes(schema.key)) {
+          specialNodes = MRC.SpecialVehicleBuilder.buildVehicleBody(schema, modelSlot, engine, MAT);
+        } else {
+          populateFallbackShell(schema.key, modelSlot);
+        }
       }
 
       // Weather-reactive dual/single ground headlight beam decals
@@ -411,11 +410,13 @@ window.MRC = window.MRC || {};
 
       // Build mechanical wheel corners
       const frontPivots = [], wheels = [], trailerWheelKnuckles = [];
+      const runningGear = new THREE.Group();
+      car.add(runningGear);
       const wheelList = Array.isArray(schema.wheels) && schema.wheels.length ? schema.wheels : DEFAULT_WHEELS;
-      wheelList.forEach(function (ws) {
+      if (!cached) wheelList.forEach(function (ws) {
         const rig = wheelFactory.buildWheelCorner(ws, MAT);
         rig.knuckle.userData.origSpec = ws;
-        car.add(rig.knuckle);
+        runningGear.add(rig.knuckle);
         wheels.push(rig.spinHub);
         if (ws.steer) frontPivots.push(rig.knuckle);
         if (ws.onTrailer) trailerWheelKnuckles.push(rig.knuckle);
@@ -441,6 +442,7 @@ window.MRC = window.MRC || {};
         root: car,
         body: body,
         modelSlot: modelSlot,
+        runningGear: runningGear,
         frontPivots: frontPivots,
         wheels: wheels,
         trailerWheelKnuckles: trailerWheelKnuckles,
@@ -525,13 +527,11 @@ window.MRC = window.MRC || {};
         const entry = fleet[i];
         if (!entry || !entry.obj || !entry.obj.root) continue;
         const root = entry.obj.root;
+        entry.obj.disposed = true;
         if (root.parent) root.parent.remove(root);
-        // Dispose ONLY vehicle-owned merged BufferGeometries; never touch shared Registry or MAT!
-        root.traverse(function (node) {
-          if (node.isMesh && node.geometry && node.geometry.userData && node.geometry.userData.ownedByVehicle) {
-            node.geometry.dispose();
-          }
-        });
+        MRC.AssetLoader.disposeStandIn(root);
+        entry.obj.boostFlame.outer.material.dispose();
+        entry.obj.boostFlame.light.material.dispose();
       }
     }
 
