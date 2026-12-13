@@ -1,13 +1,4 @@
-/**
- * AAA Racing-Game Vehicle Selection Garage Lobby (`MRC.Lobby`):
- * - 56-vehicle searchable, category-filtered motorsport grid (`ALL`, 6 categories with live counts)
- * - Right-side Live 3D Showroom Turntable (`#lobby-preview-canvas`) with drag-to-spin, auto-fit tall-vehicle
- *   camera framing, warm + cool dual rim lights, and 4 animated spec bars
- * - Bottom 5-Slot Starting Grid Dock (`P1..P5` with click-to-inspect), active-synced Presets (`data-preset`),
- *   Random 5, Clear, `Enter` / `Escape` keyboard shortcuts, and `START RACE (5/5) ▶` CTA
- * - Zero in-race GPU overhead: turntable RAF loop is strictly paused/cancelled whenever lobby is closed.
- * - Headless-safe: guards WebGL preview creation so Node performance budget tests never spawn extra renderers.
- */
+// Full-screen vehicle select and starting grid.
 window.MRC = window.MRC || {};
 
 (function (MRC) {
@@ -47,10 +38,6 @@ window.MRC = window.MRC || {};
       weight: clampStat((mass - 700) / 35 + 22),
       chaos:  clampStat(raw.aggro ? 82 : 62)
     };
-  }
-
-  function badgeClassFor(badge) {
-    return 'badge-' + String(badge || 'SPECIAL').toLowerCase();
   }
 
   function getCatalogData() {
@@ -146,789 +133,657 @@ window.MRC = window.MRC || {};
     return true;
   }
 
-  // =========================================================================
-  // LIVE 3D SHOWROOM TURNTABLE (Strictly browser-only & paused when closed)
-  // =========================================================================
-  function createTurntablePreview(canvasEl, engine, MAT) {
-    const canRunWebGL = (
-      typeof window !== 'undefined' &&
-      typeof HTMLCanvasElement !== 'undefined' &&
-      canvasEl instanceof HTMLCanvasElement &&
-      typeof THREE !== 'undefined' &&
-      typeof THREE.WebGLRenderer === 'function'
-    );
+  function imageURL(v) {
+    return MRC.thumbnails ? MRC.thumbnails[v.key] : 'assets/thumbnails/' + v.key + '.webp';
+  }
 
-    if (!canRunWebGL) {
+  // The stage borrows the GLB cache and the race wheel rig. One small mirror
+  // target draws the underside on the floor without cloning the vehicle.
+  function createTurntablePreview(canvas, engine, MAT) {
+    let renderer;
+    if (typeof HTMLCanvasElement !== 'undefined' && canvas instanceof HTMLCanvasElement) {
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+      } catch (_) { /* A device may limit the page to a single WebGL context. */ }
+    }
+    if (!renderer) {
+      const still = document.getElementById('preview-still');
+      if (still && canvas && canvas.nodeType === 1) {
+        still.hidden = false;
+        canvas.hidden = true;
+        const hint = document.querySelector('.rotate-label');
+        if (hint) hint.hidden = true;
+      }
       return {
-        setVehicle: function () {},
-        start: function () {},
-        stop: function () {}
+        setVehicle(v) { if (still) still.src = imageURL(v); },
+        start() {}, stop() {}, rotate() {}
       };
     }
 
-    let renderer = null;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        canvas: canvasEl,
-        antialias: true,
-        alpha: true,
-        powerPreference: 'low-power'
-      });
-    } catch (_) {
-      return {
-        setVehicle: function () {},
-        start: function () {},
-        stop: function () {}
-      };
-    }
-
-    renderer.setPixelRatio(Math.min(2, Math.max(1.5, window.devicePixelRatio || 1)));
-    if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
-    if (THREE.ACESFilmicToneMapping) renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
-
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.04;
+    renderer.setPixelRatio(Math.min(2, Math.max(1.6, window.devicePixelRatio || 1)));
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(32, 344 / 184, 0.1, 40);
-    const BASE_CAM_DIR = new THREE.Vector3(2.85, 1.56, 2.95).normalize();
-    let camDist = 4.32;
-    let camLookY = 0.42;
-
-    function updatePreviewCamera() {
-      camera.position.set(
-        BASE_CAM_DIR.x * camDist,
-        BASE_CAM_DIR.y * camDist + (camLookY - 0.38) * 0.45,
-        BASE_CAM_DIR.z * camDist
-      );
-      camera.lookAt(0, camLookY, 0);
-    }
-    updatePreviewCamera();
-
-    // 4-Point Motorsport Studio Lighting (Hemi + Key + Cool Cyan Rim + Crisp Warm Rim)
-    const hemi = new THREE.HemisphereLight(0xDCEBFF, 0x1A202C, 0.92);
-    scene.add(hemi);
-    const key = new THREE.DirectionalLight(0xFFF3DE, 1.42);
-    key.position.set(3.6, 5.4, 3.2);
-    scene.add(key);
-    const coolRim = new THREE.DirectionalLight(0x58C6FF, 0.95);
-    coolRim.position.set(-3.8, 2.6, -3.2);
-    scene.add(coolRim);
-    const warmRim = new THREE.DirectionalLight(0xFFD08A, 1.05);
-    warmRim.position.set(-2.6, 3.1, 3.5);
-    scene.add(warmRim);
-
-    // Showroom Turntable Plinth
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 60);
+    const pitch = .245;
+    camera.position.set(0, 15 * Math.sin(pitch), 15 * Math.cos(pitch));
+    camera.lookAt(0, 0, 0);
     const turntable = new THREE.Group();
-    scene.add(turntable);
-
-    const discMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0x262E3A).convertSRGBToLinear(), roughness: 0.80, metalness: 0.35
-    });
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.26, 1.32, 0.08, 40), discMat);
-    disc.position.y = -0.04;
-    turntable.add(disc);
-
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xE8AE68).convertSRGBToLinear(), toneMapped: false, transparent: true, opacity: 0.72
-    });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(1.20, 1.245, 48), ringMat);
-    ring.rotation.x = -Math.PI * 0.5;
-    ring.position.y = 0.004;
-    turntable.add(ring);
-
-    const vehicleHolder = new THREE.Group();
-    turntable.add(vehicleHolder);
-
-    let previewMesh = null;
-    let activeKey = null;
-    let rafId = null;
-    let lastTs = 0;
-    let dragging = false, lastX = 0;
-
-    canvasEl.addEventListener('pointerdown', function (e) {
-      dragging = true;
-      lastX = e.clientX;
-      try { canvasEl.setPointerCapture(e.pointerId); } catch (_) {}
-    });
-    canvasEl.addEventListener('pointermove', function (e) {
-      if (!dragging) return;
-      const dx = e.clientX - lastX;
-      lastX = e.clientX;
-      turntable.rotation.y += dx * 0.012;
-    });
-    function endDrag(e) {
-      dragging = false;
-      try { canvasEl.releasePointerCapture(e.pointerId); } catch (_) {}
+    const floor = new THREE.Group();
+    scene.add(turntable, floor);
+    scene.add(new THREE.HemisphereLight(0xf4faff, 0x8592a2, .95));
+    function light(color, power, x, y, z) {
+      const lamp = new THREE.DirectionalLight(color, power);
+      lamp.position.set(x, y, z);
+      scene.add(lamp);
     }
-    canvasEl.addEventListener('pointerup', endDrag);
-    canvasEl.addEventListener('pointercancel', endDrag);
+    light(0xfff2db, 1.4, 4, 6, 3);
+    light(0xc1e7ff, 1.75, -4, 3, -3);
+    light(0xf2f7ff, .45, -4, 1, 3);
 
+    const target = new THREE.WebGLRenderTarget(1, 1);
+    const mirror = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { reflection: { value: target.texture }, ground: { value: .22 } },
+      vertexShader: `
+        varying vec2 coord;
+        void main() {
+          coord = uv;
+          gl_Position = vec4(position.xy, 0.99, 1.);
+        }`,
+      fragmentShader: `
+        varying vec2 coord;
+        uniform sampler2D reflection;
+        uniform float ground;
+        void main() {
+          vec2 d = vec2(.002, .006);
+          vec4 c = texture2D(reflection, coord) * .4;
+          c += .15 * (texture2D(reflection, coord + d) + texture2D(reflection, coord - d)
+                    + texture2D(reflection, coord + vec2(-d.x, d.y))
+                    + texture2D(reflection, coord + vec2(d.x, -d.y)));
+          gl_FragColor = vec4(sqrt(c.rgb), .34 * c.a * smoothstep(0., ground, coord.y));
+        }`
+    }));
+    mirror.frustumCulled = false;
+    mirror.renderOrder = -2;
+    floor.add(mirror);
+
+    // A feathered contact patch sits directly under the tread and turns with it.
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+      depthWrite: false, transparent: true,
+      vertexShader: `
+        varying vec2 p;
+        void main(){
+          p = uv * 2. - 1.;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: `
+        varying vec2 p;
+        void main() {
+          vec2 q = p * p;
+          float r = sqrt(sqrt(dot(q, q)));
+          float a = .35 * (1. - smoothstep(.25, 1., r)) + .56 * (1. - smoothstep(.45, .76, r));
+          gl_FragColor = vec4(.018, .033, .05, a);
+        }`
+    }));
+    shadow.renderOrder = -1;
+    shadow.rotation.order = 'YXZ';
+    shadow.rotation.x = -Math.PI / 2;
+    floor.add(shadow);
+
+    // A broken alignment circle, foreshortened by the same lens as the car.
+    const marking = new THREE.Mesh(new THREE.RingGeometry(.92, 1, 160), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      vertexShader: `
+        varying vec2 p;
+        void main() {
+          p = position.xy;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: `
+        varying vec2 p;
+        void main() {
+          float r = length(p);
+          float a = atan(p.y, p.x);
+          float arc = step(.96, abs(cos(a * 3.)));
+          float line = 1. - smoothstep(.002, .002 + fwidth(r), abs(r - .962));
+          float marks = step(.988, cos(a * 96.)) * step(.967, r);
+          gl_FragColor = vec4(.85, .93, 1., line * (.28 + .4 * arc) + .42 * marks);
+        }`
+    }));
+    marking.rotation.x = -Math.PI / 2;
+    floor.add(marking);
+
+    let width, height, model, activeKey, frame, lastTime, dragging, lastX;
+    let radius = 1, low = 0, high = 1, entry = 0, hold = 0;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    function fitCamera() {
+      if (!width || !height) return;
+      const aspect = width / height;
+      const half = Math.max((high - low) / 1.74, radius / (.80 * aspect));
+      const center = (high + low) * .5 - half * .017;
+      camera.left = -half * aspect;
+      camera.right = half * aspect;
+      camera.top = center + half;
+      camera.bottom = center - half;
+      camera.updateProjectionMatrix();
+      marking.scale.setScalar(Math.min(radius * 1.33, camera.right * .975, -camera.bottom / Math.sin(pitch)));
+      mirror.material.uniforms.ground.value = Math.max(.06, -camera.bottom / (2 * half));
+    }
     function syncSize() {
-      const w = canvasEl.clientWidth || 344;
-      const h = canvasEl.clientHeight || 184;
-      if (w > 0 && h > 0) {
-        renderer.setSize(w, h, false);
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-      }
+      width = canvas.clientWidth;
+      height = canvas.clientHeight;
+      if (!width || !height) return;
+      renderer.setSize(width, height, false);
+      target.setSize(Math.ceil(width * .5), Math.ceil(height * .5));
+      fitCamera();
     }
 
-    function mountCenteredMesh(mesh) {
-      while (vehicleHolder.children.length > 0) {
-        vehicleHolder.remove(vehicleHolder.children[0]);
-      }
-      if (!mesh) return;
-      // Detach the first fit before remeasuring the asynchronously loaded model.
-      if (mesh.parent) mesh.parent.remove(mesh);
+    function mount(mesh) {
+      turntable.clear();
       mesh.position.set(0, 0, 0);
       mesh.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(mesh);
-      if (!box.isEmpty()) {
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-
-        // Fit both horizontal footprint and vertical height so tall vehicles
-        // (double_decker, crane_truck, ladder_truck, etc.) never clip the top edge.
-        const horizSpan = Math.max(size.x, size.z, 0.5);
-        const vertSpan = Math.max(size.y, 0.35);
-        const scaleByHoriz = 1.92 / horizSpan;
-        const scaleByHeight = 1.27 / vertSpan;
-        const scale = Math.min(1.28, Math.max(0.42, Math.min(scaleByHoriz, scaleByHeight)));
-
-        const wrapper = new THREE.Group();
-        mesh.position.set(-center.x, -box.min.y, -center.z);
-        wrapper.add(mesh);
-        wrapper.scale.setScalar(scale);
-        vehicleHolder.add(wrapper);
-
-        const fittedH = vertSpan * scale;
-        const fittedW = horizSpan * scale;
-        camLookY = Math.min(0.56, Math.max(0.32, fittedH * 0.48));
-        camDist = Math.max(3.65, fittedH * 3.1, fittedW * 1.96);
-        updatePreviewCamera();
-      } else {
-        vehicleHolder.add(mesh);
-        camLookY = 0.42;
-        camDist = 4.32;
-        updatePreviewCamera();
+      // A ground decal is often larger than the model. Fit the visible body
+      // and wheels only, including the original seven external wheel sets.
+      const box = new THREE.Box3();
+      const pt = new THREE.Vector3();
+      function eachVertex(fn) {
+        mesh.traverseVisible(function (node) {
+          if (!node.isMesh) return;
+          const pos = node.geometry.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            fn(pt.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld));
+          }
+        });
       }
+      mesh.traverse(function (n) {
+        if (n.isMesh && n.material.isMeshBasicMaterial && n.material.transparent && !n.material.depthWrite) n.visible = false;
+      });
+      eachVertex(p => box.expandByPoint(p));
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      if (box.isEmpty()) return;
+      // Project each vertex's complete circular path. This bound contains
+      // every angle of a drag without zooming in and out during rotation.
+      radius = 0;
+      high = -Infinity;
+      low = Infinity;
+      eachVertex(function (p) {
+        const r = Math.hypot(p.x - center.x, p.z - center.z);
+        const y = (p.y - box.min.y) * Math.cos(pitch);
+        radius = Math.max(radius, r);
+        low = Math.min(low, y - r * Math.sin(pitch));
+        high = Math.max(high, y + r * Math.sin(pitch));
+      });
+      mesh.position.set(-center.x, -box.min.y, -center.z);
+      turntable.add(mesh);
+      shadow.scale.set(size.x * 1.58, size.z * 1.65, 1);
+      fitCamera();
+      canvas.dataset.vehicle = mesh.userData.modelSlot.userData.loadedKey || '';
     }
 
     function setVehicle(v) {
       if (!v || v.key === activeKey) return;
       activeKey = v.key;
-      if (previewMesh) {
-        previewMesh.userData.modelSlot.userData.disposed = true;
-        MRC.AssetLoader.disposeStandIn(previewMesh);
+      if (model) {
+        model.userData.modelSlot.userData.disposed = true;
+        MRC.AssetLoader.disposeStandIn(model);
       }
-      // Share the race cache and keep the original vehicles' external wheels.
-      // A cache hit can call onReady before buildPreviewMesh returns.
-      previewMesh = MRC.SpecialVehicleBuilder.buildPreviewMesh(v.raw, engine, MAT, function (ready) {
-        if (ready === previewMesh) mountCenteredMesh(ready);
+      // A cache hit can finish synchronously before the assignment to model.
+      model = MRC.SpecialVehicleBuilder.buildPreviewMesh(v.raw, engine, MAT, function (ready) {
+        if (ready === model) mount(ready);
       });
-      mountCenteredMesh(previewMesh);
+      turntable.rotation.y = -.88;
+      entry = reduced.matches ? 0 : .23;
+      hold = 0;
+      mount(model);
     }
+    function rotate(delta) {
+      turntable.rotation.y += delta;
+      hold = 1.6;
+      entry = 0;
+    }
+    canvas.addEventListener('pointerdown', function (e) {
+      dragging = true;
+      lastX = e.clientX;
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (!dragging) return;
+      rotate((e.clientX - lastX) * 6 / width);
+      lastX = e.clientX;
+    });
+    canvas.addEventListener('lostpointercapture', function () { dragging = false; });
 
     function tick(ts) {
-      rafId = requestAnimationFrame(tick);
-      const dt = lastTs ? Math.min((ts - lastTs) * 0.001, 0.05) : 0.016;
-      lastTs = ts;
-      if (!dragging) turntable.rotation.y += dt * 0.62;
+      frame = requestAnimationFrame(tick);
+      const dt = lastTime ? Math.min(.05, (ts - lastTime) / 1000) : 0;
+      lastTime = ts;
+      hold -= dt;
+      if (!dragging && !reduced.matches && hold <= 0) {
+        const step = entry * (1 - Math.exp(-8 * dt));
+        entry -= step;
+        turntable.rotation.y += step + dt * .16;
+      }
+      shadow.rotation.y = turntable.rotation.y;
+      floor.visible = false;
+      turntable.scale.y = -1;
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+      turntable.scale.y = 1;
+      floor.visible = true;
+      renderer.setRenderTarget(null);
       renderer.render(scene, camera);
     }
 
     function start() {
       syncSize();
-      if (rafId !== null) return;
-      lastTs = 0;
-      rafId = requestAnimationFrame(tick);
+      if (frame) return;
+      lastTime = 0;
+      frame = requestAnimationFrame(tick);
     }
-
     function stop() {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
+      if (frame) cancelAnimationFrame(frame);
+      dragging = false;
+      frame = null;
     }
-
-    window.addEventListener('resize', function () {
-      if (rafId !== null) syncSize();
-    });
-
-    return { setVehicle, start, stop };
+    window.addEventListener('resize', function () { if (frame) syncSize(); });
+    return { setVehicle, start, stop, rotate };
   }
 
-  // =========================================================================
-  // MAIN LOBBY CONTROLLER
-  // =========================================================================
-  function createLobby(opts) {
-    const options = opts || {};
-    const engine = options.engine || null;
-    const MAT = options.MAT || null;
-    const onLaunchRace = typeof options.onLaunchRace === 'function' ? options.onLaunchRace : function () {};
+  function createLobby(options = {}) {
+    const { vehicles, byKey, categories, presets, defaultLineup } = getCatalogData();
+    const get = id => document.getElementById(id);
+    const lobby = get('vehicle-lobby');
+    const grid = get('lobby-grid');
+    const slots = get('lobby-slots');
+    const start = get('btn-start-race');
+    const toggle = get('btn-inspect-toggle');
+    const search = get('lobby-search');
+    const tabs = get('lobby-cats');
+    const presetMenu = get('lobby-presets');
+    const presetToggle = get('btn-presets');
+    const toast = get('lobby-toast');
+    const preview = createTurntablePreview(get('lobby-preview-canvas'), options.engine, options.MAT);
+    const padNumber = n => String(n).padStart(2, '0');
+    const normalize = keys => Array.from(new Set(keys || [])).filter(k => byKey[k]).slice(0, MAX_SLOTS);
 
-    const catalog = getCatalogData();
-    const vehicles = catalog.vehicles;
-    const byKey = catalog.byKey;
-    const categories = catalog.categories;
-    const presets = catalog.presets;
+    let selected = normalize(options.initialSelection || defaultLineup);
+    let inspected = selected[0] || vehicles[0].key;
+    let slotIndex = 0;
+    let category = 0;
+    let visible = vehicles;
+    let opened = false;
+    let launched = false;
+    let toastTimer;
 
-    let activeCategory = 'ALL';
-    let searchQuery = '';
-    let selectedKeys = [];
-    let inspectedKey = null;
-    let isOpenFlag = false;
-    let hasLaunchedOnce = false;
-    let toastTimer = null;
-    const presetButtons = [];
-
-    // DOM references (null-safe for minimal DOM mocks)
-    const elLobby = document.getElementById('vehicle-lobby');
-    const elSubtitle = document.getElementById('lobby-subtitle');
-    const elSearch = document.getElementById('lobby-search');
-    const elCats = document.getElementById('lobby-cats');
-    const elGridCount = document.getElementById('lobby-grid-count');
-    const elGrid = document.getElementById('lobby-grid');
-    const elPreviewCanvas = document.getElementById('lobby-preview-canvas');
-    const elInspectBadge = document.getElementById('inspect-badge');
-    const elInspectSlotTag = document.getElementById('inspect-slot-tag');
-    const elInspectSwatch = document.getElementById('inspect-swatch');
-    const elInspectName = document.getElementById('inspect-name');
-    const elInspectSubtitle = document.getElementById('inspect-subtitle');
-    const elInspectTagline = document.getElementById('inspect-tagline');
-    const elBtnInspectToggle = document.getElementById('btn-inspect-toggle');
-    const elDock = document.getElementById('lobby-dock');
-    const elCounter = document.getElementById('lobby-counter');
-    const elPresets = document.getElementById('lobby-presets');
-    const elBtnRandom = document.getElementById('btn-lobby-random');
-    const elBtnClear = document.getElementById('btn-lobby-clear');
-    const elSlots = document.getElementById('lobby-slots');
-    const elBtnStart = document.getElementById('btn-start-race');
-    const elToast = document.getElementById('lobby-toast');
-
-    const statBars = {
-      speed:  { bar: document.getElementById('stat-bar-speed'),  val: document.getElementById('stat-val-speed') },
-      drift:  { bar: document.getElementById('stat-bar-drift'),  val: document.getElementById('stat-val-drift') },
-      weight: { bar: document.getElementById('stat-bar-weight'), val: document.getElementById('stat-val-weight') },
-      chaos:  { bar: document.getElementById('stat-bar-chaos'),  val: document.getElementById('stat-val-chaos') }
-    };
-
-    const preview = createTurntablePreview(elPreviewCanvas, engine, MAT);
-
-    if (elSubtitle) {
-      elSubtitle.textContent = 'GARAGE · ' + vehicles.length + ' VEHICLES';
+    function showToast(text) {
+      toast.textContent = text;
+      toast.classList.add('visible');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('visible'), 1950);
     }
 
-    function normalizeKeys(keys) {
-      const out = [];
-      const seen = {};
-      (keys || []).forEach(function (k) {
-        if (byKey[k] && !seen[k] && out.length < MAX_SLOTS) {
-          seen[k] = true;
-          out.push(k);
-        }
-      });
-      return out;
+    function element(tag, cls, text) {
+      const el = document.createElement(tag);
+      el.className = cls;
+      if (text) el.textContent = text;
+      return el;
     }
 
-    selectedKeys = normalizeKeys(options.initialSelection && options.initialSelection.length ? options.initialSelection : catalog.defaultLineup);
-    inspectedKey = selectedKeys[0] || (vehicles[0] ? vehicles[0].key : null);
-
-    function showToast(msg) {
-      if (elToast) {
-        elToast.textContent = msg;
-        elToast.classList.add('visible');
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () {
-          elToast.classList.remove('visible');
-        }, 2300);
-      }
-      if (elDock && elDock.classList) {
-        elDock.classList.remove('dock-pulse');
-        if (typeof elDock.offsetWidth === 'number') void elDock.offsetWidth;
-        elDock.classList.add('dock-pulse');
-      }
+    function thumbnail(v, cls) {
+      const img = element('img', cls);
+      img.src = imageURL(v);
+      img.alt = '';
+      img.draggable = false;
+      img.width = 320;
+      img.height = 192;
+      return img;
     }
 
-    function getFilteredVehicles() {
-      const q = searchQuery.trim().toLowerCase();
-      const activeCatObj = categories.find(function (c) { return c.id === activeCategory; }) || categories[0];
-      return vehicles.filter(function (v) {
-        if (!matchesCategory(v, activeCatObj)) return false;
-        if (!q) return true;
-        if (MRC.VehicleCatalog && MRC.VehicleCatalog.matchesSearch) {
-          return MRC.VehicleCatalog.matchesSearch(v, q);
-        }
-        return v.name.toLowerCase().includes(q) || v.key.toLowerCase().includes(q);
+    // Center on keyboard input, category changes or a slot jump. Pointer hover
+    // deliberately leaves the rail still so the next click hits the same car.
+    function centerCard(smooth) {
+      const card = grid.querySelector('.inspected');
+      if (!card || !grid.scrollTo) return;
+      grid.scrollTo({
+        left: card.offsetLeft + (card.offsetWidth - grid.clientWidth) * .5,
+        behavior: smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant'
       });
     }
-
-    function renderCategories() {
-      if (!elCats) return;
-      elCats.textContent = '';
-      if (elCats.children && elCats.children.length) elCats.children.length = 0;
-
-      categories.forEach(function (cat) {
-        const count = cat.id === 'ALL'
-          ? vehicles.length
-          : vehicles.filter(function (v) { return matchesCategory(v, cat); }).length;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'cat-pill' + (activeCategory === cat.id ? ' active' : '');
-        btn.setAttribute('role', 'tab');
-        btn.setAttribute('aria-selected', activeCategory === cat.id ? 'true' : 'false');
-
-        const lbl = document.createElement('span');
-        lbl.textContent = cat.label;
-        const cnt = document.createElement('span');
-        cnt.className = 'cat-count';
-        cnt.textContent = String(count);
-
-        btn.appendChild(lbl);
-        btn.appendChild(cnt);
-        btn.addEventListener('click', function () {
-          activeCategory = cat.id;
-          renderCategories();
-          renderGrid();
-        });
-        elCats.appendChild(btn);
-      });
-    }
-
-    function syncPresetActiveState() {
-      for (let i = 0; i < presetButtons.length; i++) {
-        const item = presetButtons[i];
-        const isMatch = sameKeySet(selectedKeys, item.keys);
-        if (item.btn.classList) item.btn.classList.toggle('active', isMatch);
-        if (item.btn.setAttribute) item.btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
-      }
-    }
-
-    function renderPresets() {
-      if (!elPresets || !presets.length) return;
-      presetButtons.length = 0;
-      presets.forEach(function (preset) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'dock-preset-btn';
-        btn.setAttribute('data-preset', preset.id);
-        btn.setAttribute('aria-pressed', 'false');
-        btn.textContent = preset.label;
-        const validKeys = normalizeKeys(preset.keys);
-        btn.addEventListener('click', function () {
-          if (validKeys.length) {
-            selectedKeys = validKeys.slice();
-            inspectVehicle(selectedKeys[0]);
-            syncSelectionUI();
-          }
-        });
-        if (elBtnRandom && typeof elPresets.insertBefore === 'function') {
-          elPresets.insertBefore(btn, elBtnRandom);
-        } else {
-          elPresets.appendChild(btn);
-        }
-        presetButtons.push({ id: preset.id, keys: validKeys, btn: btn });
-      });
-      syncPresetActiveState();
-    }
-
-    // Share small pre-rendered stills between the catalog and the starting grid.
-    // The inspector remains the only live 3D preview.
-    function thumbnail(v, className) {
-      const image = document.createElement('img');
-      image.className = className;
-      image.alt = ''; // The adjacent vehicle name already labels the control.
-      image.width = 320;
-      image.height = 192;
-      image.draggable = false;
-      image.decoding = 'async';
-      image.src = MRC.thumbnails ? MRC.thumbnails[v.key] : 'assets/thumbnails/' + v.key + '.webp';
-      return image;
-    }
-
-    function renderGrid() {
-      if (!elGrid) return;
-      const list = getFilteredVehicles();
-      if (elGridCount) {
-        elGridCount.textContent = 'SHOWING ' + list.length + ' / ' + vehicles.length + ' VEHICLES';
-      }
-
-      elGrid.scrollTop = 0;
-      elGrid.textContent = '';
-      if (elGrid.children && elGrid.children.length) elGrid.children.length = 0;
-
-      if (!list.length) {
-        const empty = document.createElement('div');
-        empty.className = 'lobby-empty';
-        empty.textContent = 'No vehicles match your search. Try a different name or category.';
-        elGrid.appendChild(empty);
-        return;
-      }
-
-      list.forEach(function (v) {
-        const slotIdx = selectedKeys.indexOf(v.key);
-        const isSelected = slotIdx >= 0;
-        const isInspected = inspectedKey === v.key;
-
-        const card = document.createElement('button');
-        card.type = 'button';
-        card.className = 'v-card' + (isSelected ? ' selected' : '') + (isInspected ? ' inspected' : '');
-        card.setAttribute('data-key', v.key);
-        card.setAttribute('aria-pressed', String(isSelected));
-        const body = document.createElement('div');
-        body.className = 'v-card-body';
-
-        const top = document.createElement('div');
-        top.className = 'v-card-top';
-
-        const badge = document.createElement('span');
-        badge.className = 'v-badge ' + badgeClassFor(v.badge);
-        badge.textContent = v.badge;
-
-        const slotPill = document.createElement('span');
-        slotPill.className = 'v-slot-pill';
-        slotPill.textContent = isSelected ? ('P' + (slotIdx + 1)) : '';
-
-        top.appendChild(badge);
-        top.appendChild(slotPill);
-
-        const title = document.createElement('div');
-        title.className = 'v-name';
-        title.textContent = v.name;
-
-        const mini = document.createElement('div');
-        mini.className = 'v-mini-stats';
-
-        // Mini SPD
-        const s1 = document.createElement('div');
-        s1.className = 'v-mini-stat';
-        const l1 = document.createElement('div');
-        l1.className = 'v-mini-label';
-        l1.textContent = 'SPD ' + v.stats.speed;
-        const t1 = document.createElement('div');
-        t1.className = 'v-mini-track';
-        const f1 = document.createElement('div');
-        f1.className = 'v-mini-fill';
-        if (f1.style) f1.style.width = v.stats.speed + '%';
-        t1.appendChild(f1);
-        s1.appendChild(l1);
-        s1.appendChild(t1);
-
-        // Mini DRF
-        const s2 = document.createElement('div');
-        s2.className = 'v-mini-stat';
-        const l2 = document.createElement('div');
-        l2.className = 'v-mini-label';
-        l2.textContent = 'DRF ' + v.stats.drift;
-        const t2 = document.createElement('div');
-        t2.className = 'v-mini-track';
-        const f2 = document.createElement('div');
-        f2.className = 'v-mini-fill drf';
-        if (f2.style) f2.style.width = v.stats.drift + '%';
-        t2.appendChild(f2);
-        s2.appendChild(l2);
-        s2.appendChild(t2);
-
-        mini.appendChild(s1);
-        mini.appendChild(s2);
-
-        body.appendChild(top);
-        body.appendChild(thumbnail(v, 'v-thumbnail'));
-        body.appendChild(title);
-        body.appendChild(mini);
-
-        card.appendChild(body);
-
-        card.addEventListener('mouseenter', function () { inspectVehicle(v.key); });
-        card.addEventListener('focus', function () { inspectVehicle(v.key); });
-        card.addEventListener('click', function () {
-          inspectVehicle(v.key);
-          toggleVehicle(v.key);
-        });
-
-        elGrid.appendChild(card);
-      });
+    function fitName() {
+      const name = get('inspect-name');
+      if (!name.offsetWidth) return;
+      const width = get('lobby-inspector').clientWidth;
+      name.style.transform = 'scaleX(' + Math.min(1, width / name.offsetWidth) + ')';
     }
 
     function renderInspector() {
-      const v = byKey[inspectedKey] || vehicles[0];
-      if (!v) return;
-      inspectedKey = v.key;
-
-      const slotIdx = selectedKeys.indexOf(v.key);
-      const isSelected = slotIdx >= 0;
-
-      if (elInspectBadge) {
-        elInspectBadge.className = 'v-badge ' + badgeClassFor(v.badge);
-        elInspectBadge.textContent = v.badge;
+      const v = byKey[inspected];
+      const index = visible.indexOf(v);
+      get('lobby-grid-count').textContent = padNumber(index + 1) + ' / ' + padNumber(visible.length);
+      get('bay-number').textContent = padNumber(vehicles.indexOf(v) + 1);
+      get('inspect-badge').textContent = categories.find(c => c.id === v.category)?.label || v.badge;
+      get('inspect-subtitle').textContent = v.subtitle;
+      get('inspect-name').textContent = v.name;
+      fitName();
+      get('inspect-tagline').textContent = v.tagline;
+      for (const stat of ['speed', 'drift', 'weight', 'chaos']) {
+        get('stat-val-' + stat).textContent = String(v.stats[stat]);
+        get('stat-bar-' + stat).style.width = v.stats[stat] + '%';
       }
-      if (elInspectSlotTag) {
-        elInspectSlotTag.textContent = isSelected ? ('P' + (slotIdx + 1)) : '';
-        elInspectSlotTag.classList.toggle('visible', isSelected);
+      const position = selected.indexOf(inspected);
+      toggle.classList.toggle('is-selected', position !== -1);
+      toggle.textContent = position !== -1 ? 'Remove from P' + (position + 1)
+        : selected.length < MAX_SLOTS ? 'Add to grid' : 'Replace P' + (slotIndex + 1);
+      for (const card of grid.children) {
+        const active = card.getAttribute('data-key') === inspected;
+        card.classList.toggle('inspected', active);
+        card.tabIndex = active ? 0 : -1;
       }
-      if (elInspectSwatch && elInspectSwatch.style) {
-        elInspectSwatch.style.backgroundColor = v.color;
+      for (const slot of slots.children) {
+        slot.classList.toggle('inspected', slot.getAttribute('data-key') === inspected);
       }
-      if (elInspectName) elInspectName.textContent = v.name;
-      if (elInspectSubtitle) elInspectSubtitle.textContent = v.subtitle;
-      if (elInspectTagline) elInspectTagline.textContent = v.tagline;
-
-      ['speed', 'drift', 'weight', 'chaos'].forEach(function (statName) {
-        const entry = statBars[statName];
-        const val = v.stats[statName];
-        if (entry && entry.bar && entry.bar.style) entry.bar.style.width = val + '%';
-        if (entry && entry.val) entry.val.textContent = String(val);
-      });
-
-      if (elBtnInspectToggle) {
-        elBtnInspectToggle.textContent = isSelected ? '− Remove from grid' : '+ Add to grid';
-        elBtnInspectToggle.classList.toggle('is-selected', isSelected);
-      }
-
       preview.setVehicle(v);
     }
 
-    function renderDock() {
-      const count = selectedKeys.length;
-      const isReady = count === MAX_SLOTS;
-
-      if (elCounter) {
-        elCounter.textContent = count + ' / ' + MAX_SLOTS + (isReady ? ' READY' : ' SELECTED');
-        elCounter.classList.toggle('ready', isReady);
+    function inspectVehicle(key, center = true) {
+      if (!byKey[key]) return;
+      inspected = key;
+      if (!visible.includes(byKey[key])) {
+        category = 0;
+        search.value = '';
+        renderGrid();
+        return;
       }
+      renderInspector();
+      if (center) centerCard(true);
+    }
 
-      if (elBtnStart) {
-        elBtnStart.textContent = 'START RACE (' + count + '/' + MAX_SLOTS + ') ▶';
-        elBtnStart.disabled = !isReady;
+    function browse(delta) {
+      if (!visible.length) return;
+      const current = visible.indexOf(byKey[inspected]);
+      const next = (current + delta + visible.length) % visible.length;
+      if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
+      inspectVehicle(visible[next].key);
+    }
+
+    function renderGrid() {
+      const query = (search.value || '').trim().toLowerCase();
+      visible = vehicles.filter(v => matchesCategory(v, categories[category]) &&
+        (!query || MRC.VehicleCatalog.matchesSearch(v, query)));
+      Array.from(tabs.children).forEach((tab, i) => {
+        tab.classList.toggle('active', i === category);
+        tab.setAttribute('aria-pressed', String(i === category));
+      });
+      const active = tabs.children[category];
+      if (active && tabs.scrollTo) {
+        tabs.scrollTo({ left: active.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2 });
       }
+      grid.innerHTML = '';
+      toggle.hidden = !visible.length;
+      if (!visible.length) {
+        grid.appendChild(element('div', 'lobby-empty', 'No matches. Change category or clear the search.'));
+        get('lobby-grid-count').textContent = '00 / 00';
+        return;
+      }
+      if (!visible.includes(byKey[inspected])) inspected = visible[0].key;
+      for (const v of visible) {
+        const card = element('button', 'v-card');
+        card.type = 'button';
+        card.setAttribute('data-key', v.key);
+        card.appendChild(thumbnail(v, 'v-thumbnail'));
+        card.appendChild(element('span', 'v-name', v.name));
+        card.appendChild(element('span', 'v-slot-pill'));
+        card.addEventListener('pointermove', e => {
+          if (e.pointerType === 'mouse' && (e.movementX || e.movementY) && inspected !== v.key) inspectVehicle(v.key, false);
+        });
+        card.addEventListener('focus', () => inspectVehicle(v.key, false));
+        card.addEventListener('click', () => {
+          inspectVehicle(v.key, false);
+          if (selected.length < MAX_SLOTS || selected.includes(v.key)) toggleVehicle();
+        });
+        grid.appendChild(card);
+      }
+      markSelections();
+      renderInspector();
+      centerCard(false);
+    }
 
-      syncPresetActiveState();
-
-      if (!elSlots) return;
-      elSlots.textContent = '';
-      if (elSlots.children && elSlots.children.length) elSlots.children.length = 0;
-
-      for (let i = 0; i < MAX_SLOTS; i++) {
-        const key = selectedKeys[i];
-        const v = key ? byKey[key] : null;
-        const slot = document.createElement('div');
-        const isInspected = !!(v && v.key === inspectedKey);
-        slot.className = 'grid-slot' + (v ? (isInspected ? ' inspected' : '') : ' empty');
-
-        if (v) {
-          slot.setAttribute('data-key', v.key);
-          const inspect = document.createElement('button');
-          inspect.type = 'button';
-          inspect.className = 'slot-inspect';
-          inspect.setAttribute('aria-label', 'Inspect P' + (i + 1) + ' ' + v.name);
-          const num = document.createElement('span');
-          num.className = 'slot-num';
-          num.textContent = 'P' + (i + 1);
-          inspect.appendChild(num);
-          inspect.appendChild(thumbnail(v, 'slot-thumbnail'));
-
-          const rm = document.createElement('button');
-          rm.type = 'button';
-          rm.className = 'slot-remove';
-          rm.setAttribute('aria-label', 'Remove ' + v.name + ' from grid');
-          rm.textContent = '×';
-          rm.addEventListener('click', function (e) {
-            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            removeVehicle(v.key);
-          });
-
-          const title = document.createElement('div');
-          title.className = 'slot-name';
-          title.textContent = v.name;
-
-          inspect.appendChild(title);
-          inspect.addEventListener('click', function () { inspectVehicle(v.key); });
-          slot.appendChild(inspect);
-          slot.appendChild(rm);
-        } else {
-          const emptyNum = document.createElement('span');
-          emptyNum.className = 'slot-num';
-          emptyNum.textContent = 'P' + (i + 1);
-          const emptyLbl = document.createElement('span');
-          emptyLbl.className = 'slot-empty-label';
-          emptyLbl.textContent = 'EMPTY SLOT';
-          slot.appendChild(emptyNum);
-          slot.appendChild(emptyLbl);
-        }
-
-        elSlots.appendChild(slot);
+    function markSelections() {
+      for (const card of grid.children) {
+        const key = card.getAttribute('data-key');
+        if (!key) continue;
+        const i = selected.indexOf(key);
+        card.setAttribute('aria-pressed', String(i >= 0));
+        card.querySelector('.v-slot-pill').textContent = i < 0 ? '' : 'P' + (i + 1);
       }
     }
 
-    function syncSelectionUI() {
-      // Updating a lineup should not destroy the focused card or reset scroll.
-      if (elGrid) {
-        for (const card of elGrid.children) {
-          const key = card.getAttribute('data-key');
-          if (!key) continue;
-          const index = selectedKeys.indexOf(key);
-          card.classList.toggle('inspected', key === inspectedKey);
-          card.classList.toggle('selected', index >= 0);
-          card.setAttribute('aria-pressed', String(index >= 0));
-          card.querySelector('.v-slot-pill').textContent = index >= 0 ? 'P' + (index + 1) : '';
+    function renderDock() {
+      const ready = selected.length === MAX_SLOTS;
+      get('lobby-counter').textContent = selected.length + ' / ' + MAX_SLOTS;
+      get('lobby-counter').classList.toggle('ready', ready);
+      start.disabled = !ready;
+      slots.innerHTML = '';
+      for (let i = 0; i < MAX_SLOTS; i++) {
+        const v = byKey[selected[i]];
+        const slot = element('div', v ? 'grid-slot' : 'grid-slot empty');
+        const number = element('span', 'slot-num', 'P' + (i + 1));
+        if (v) {
+          slot.setAttribute('data-key', v.key);
+          const inspect = element('button', 'slot-inspect');
+          inspect.type = 'button';
+          inspect.title = 'Inspect P' + (i + 1) + ' · ' + v.name;
+          inspect.setAttribute('aria-label', inspect.title);
+          inspect.appendChild(number);
+          inspect.appendChild(thumbnail(v, 'slot-thumbnail'));
+          inspect.addEventListener('click', () => chooseSlot(i));
+          const remove = element('button', 'slot-remove', '×');
+          remove.type = 'button';
+          remove.setAttribute('aria-label', 'Remove ' + v.name + ' from grid');
+          remove.addEventListener('click', () => removeAt(i));
+          slot.appendChild(inspect);
+          slot.appendChild(remove);
+        } else {
+          slot.appendChild(number);
+          slot.appendChild(element('span', 'slot-empty-label', '+'));
         }
+        slots.appendChild(slot);
       }
+      presets.forEach((p, i) => {
+        const match = sameKeySet(selected, p.keys);
+        presetMenu.children[i].classList.toggle('active', match);
+        presetMenu.children[i].setAttribute('aria-pressed', String(match));
+      });
+      markSelections();
       renderInspector();
+    }
+
+    function chooseSlot(i) {
+      if (!selected[i]) return;
+      slotIndex = i;
+      inspectVehicle(selected[i]);
+    }
+    function removeAt(i) {
+      selected.splice(i, 1);
+      slotIndex = Math.min(slotIndex, Math.max(0, selected.length - 1));
+      renderDock();
+    }
+    function toggleVehicle() {
+      const i = selected.indexOf(inspected);
+      if (i >= 0) return removeAt(i);
+      if (selected.length < MAX_SLOTS) {
+        selected.push(inspected);
+      } else {
+        selected[slotIndex] = inspected;
+        slotIndex = (slotIndex + 1) % MAX_SLOTS;
+      }
+      renderDock();
+    }
+    function setSelectedKeys(keys) {
+      selected = normalize(keys);
+      slotIndex = 0;
+      if (selected.length) inspectVehicle(selected[0]);
       renderDock();
     }
 
-    function inspectVehicle(key) {
-      if (!byKey[key]) return;
-      inspectedKey = key;
-      renderInspector();
-      // Update inspected highlight on both grid cards and dock slots without full rebuild
-      if (elGrid && elGrid.children) {
-        for (let i = 0; i < elGrid.children.length; i++) {
-          const ch = elGrid.children[i];
-          if (ch && ch.getAttribute && ch.classList) {
-            ch.classList.toggle('inspected', ch.getAttribute('data-key') === key);
-          }
-        }
-      }
-      if (elSlots && elSlots.children) {
-        for (let j = 0; j < elSlots.children.length; j++) {
-          const sl = elSlots.children[j];
-          if (sl && sl.getAttribute && sl.classList) {
-            sl.classList.toggle('inspected', sl.getAttribute('data-key') === key);
-          }
-        }
-      }
-    }
-
-    function removeVehicle(key) {
-      const idx = selectedKeys.indexOf(key);
-      if (idx < 0) return;
-      selectedKeys.splice(idx, 1);
-      syncSelectionUI();
-    }
-
-    function toggleVehicle(key) {
-      if (!byKey[key]) return;
-      const idx = selectedKeys.indexOf(key);
-      if (idx >= 0) {
-        selectedKeys.splice(idx, 1);
-        syncSelectionUI();
-        return;
-      }
-      if (selectedKeys.length >= MAX_SLOTS) {
-        showToast('Grid full. Remove a vehicle to make room.');
-        return;
-      }
-      selectedKeys.push(key);
-      syncSelectionUI();
-    }
-
-    function launchSelected() {
-      if (selectedKeys.length !== MAX_SLOTS) {
-        showToast('Choose 5 vehicles to start the race.');
-        return;
-      }
-      hasLaunchedOnce = true;
-      close();
-      onLaunchRace(selectedKeys.slice());
-    }
-
-    // Wire static controls
-    if (elSearch) {
-      elSearch.addEventListener('input', function () {
-        searchQuery = elSearch.value || '';
-        renderGrid();
-      });
-    }
-
-    if (elBtnInspectToggle) {
-      elBtnInspectToggle.addEventListener('click', function () {
-        if (inspectedKey) toggleVehicle(inspectedKey);
-      });
-    }
-
-    if (elBtnRandom) {
-      elBtnRandom.addEventListener('click', function () {
-        const pool = vehicles.map(function (v) { return v.key; });
-        for (let i = pool.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
-        }
-        selectedKeys = pool.slice(0, MAX_SLOTS);
-        if (selectedKeys[0]) inspectedKey = selectedKeys[0];
-        syncSelectionUI();
-      });
-    }
-
-    if (elBtnClear) {
-      elBtnClear.addEventListener('click', function () {
-        selectedKeys = [];
-        syncSelectionUI();
-      });
-    }
-
-    if (elBtnStart) {
-      elBtnStart.addEventListener('click', launchSelected);
-    }
-
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('keydown', function (e) {
-        if (!isOpenFlag || !e) return;
-        if (e.key === 'Escape' && hasLaunchedOnce) {
-          close();
-          return;
-        }
-        if (e.key === 'Enter' && selectedKeys.length === MAX_SLOTS) {
-          const activeEl = (typeof document !== 'undefined') ? document.activeElement : null;
-          if (activeEl && activeEl === elSearch) return;
-          const tag = activeEl && activeEl.tagName ? String(activeEl.tagName).toUpperCase() : '';
-          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
-          if (typeof e.preventDefault === 'function') e.preventDefault();
-          launchSelected();
-        }
-      });
-    }
-
-    function open(currentKeys) {
-      if (Array.isArray(currentKeys) && currentKeys.length) {
-        selectedKeys = normalizeKeys(currentKeys);
-        if (selectedKeys[0]) inspectedKey = selectedKeys[0];
-      }
-      isOpenFlag = true;
-      if (document.body && document.body.classList) {
-        document.body.classList.add('lobby-open');
-      }
-      renderCategories();
+    function setCategory(i) {
+      category = (i + categories.length) % categories.length;
       renderGrid();
-      syncSelectionUI();
-      preview.start();
     }
-
-    function close() {
-      isOpenFlag = false;
-      if (document.body && document.body.classList) {
-        document.body.classList.remove('lobby-open');
+    categories.forEach((cat, i) => {
+      const tab = element('button', 'cat-pill', cat.label);
+      tab.type = 'button';
+      tab.addEventListener('click', () => setCategory(i));
+      tabs.appendChild(tab);
+    });
+    get('prev-class').addEventListener('click', () => setCategory(category - 1));
+    get('next-class').addEventListener('click', () => setCategory(category + 1));
+    get('prev-car').addEventListener('click', () => browse(-1));
+    get('next-car').addEventListener('click', () => browse(1));
+    grid.addEventListener('wheel', e => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && !e.ctrlKey) {
+        e.preventDefault();
+        grid.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 18 : 1);
       }
-      preview.stop();
+    }, { passive: false });
+    search.addEventListener('input', renderGrid);
+    toggle.addEventListener('click', toggleVehicle);
+    function showPresets(show) {
+      presetMenu.hidden = !show;
+      presetToggle.setAttribute('aria-expanded', String(show));
+    }
+    presets.forEach(p => {
+      const btn = element('button', 'dock-preset-btn', p.label);
+      btn.type = 'button';
+      btn.setAttribute('data-preset', p.id);
+      btn.addEventListener('click', () => {
+        setSelectedKeys(p.keys);
+        showPresets(false);
+        presetToggle.focus();
+      });
+      presetMenu.appendChild(btn);
+    });
+    presetToggle.addEventListener('click', () => showPresets(presetMenu.hidden));
+    lobby.addEventListener('pointerdown', e => {
+      if (!e.target.closest('#lobby-presets, #btn-presets')) showPresets(false);
+    });
+    get('btn-lobby-random').addEventListener('click', () => setSelectedKeys(MRC.VehicleCatalog.getRandomLineup(MAX_SLOTS)));
+    get('btn-lobby-clear').addEventListener('click', () => setSelectedKeys([]));
+
+    function launch() {
+      if (selected.length !== MAX_SLOTS) return showToast('Choose five vehicles to start.');
+      close();
+      if (options.onLaunchRace) options.onLaunchRace(selected.slice());
+    }
+    start.addEventListener('click', launch);
+
+    function back() {
+      if (!presetMenu.hidden) {
+        showPresets(false);
+        presetToggle.focus();
+      } else if (search.value || document.activeElement === search) {
+        search.value = '';
+        search.blur();
+        renderGrid();
+      } else if (launched) close();
+    }
+    window.addEventListener('keydown', e => {
+      if (!opened || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key === 'Escape') { e.preventDefault(); back(); return; }
+      if (document.activeElement === search) return;
+      const button = document.activeElement?.tagName === 'BUTTON';
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') browse(e.key === 'ArrowLeft' ? -1 : 1);
+      else if (e.code === 'KeyQ' || e.code === 'KeyE') {
+        if (button) document.activeElement.blur();
+        setCategory(category + (e.code === 'KeyE' ? 1 : -1));
+      }
+      else if (/^[1-5]$/.test(e.key)) chooseSlot(Number(e.key) - 1);
+      else if (e.key === '/') search.focus();
+      else if (e.code === 'Space' && visible.length && (!button || document.activeElement.classList.contains('v-card'))) {
+        if (!e.repeat) toggleVehicle();
+      } else if (e.key === 'Enter' && !button) launch();
+      else return;
+      e.preventDefault();
+    });
+
+    // Standard mapping. Read input only while this menu has focus.
+    const keyHints = Array.from(lobby.querySelectorAll('kbd[data-pad]'));
+    const keyboardLabels = keyHints.map(k => k.textContent);
+    let padFrame, lastButtons = [], lastPad, nextMove = 0, lastDir = 0, lastSample = 0;
+    function setPadHints(connected) {
+      if (connected === lastPad) return;
+      lastPad = connected;
+      keyHints.forEach((k, i) => { k.textContent = connected ? k.dataset.pad : keyboardLabels[i]; });
+      lobby.classList.toggle('controller', connected);
+    }
+    function readPad(ts) {
+      padFrame = requestAnimationFrame(readPad);
+      if (document.hidden) return;
+      const dt = Math.min(.05, (ts - lastSample) / 1000);
+      lastSample = ts;
+      let pad;
+      try { pad = Array.from(navigator.getGamepads()).find(p => p && p.mapping === 'standard'); }
+      catch (_) { cancelAnimationFrame(padFrame); }
+      setPadHints(!!pad);
+      if (!pad) { lastButtons = []; return; }
+      const held = pad.buttons.map(b => b.pressed);
+      const press = i => held[i] && !lastButtons[i];
+      if (document.activeElement === search || press(1)) {
+        if (press(1)) back();
+        lastButtons = held;
+        return;
+      }
+      const dir = held[14] || pad.axes[0] < -.55 ? -1 : held[15] || pad.axes[0] > .55 ? 1 : 0;
+      if (dir && (dir !== lastDir || ts >= nextMove)) {
+        browse(dir);
+        nextMove = ts + (dir === lastDir ? 150 : 370);
+      }
+      lastDir = dir;
+      if (Math.abs(pad.axes[2]) > .18) preview.rotate(pad.axes[2] * dt * 2.75);
+      if (press(4)) setCategory(category - 1);
+      if (press(5)) setCategory(category + 1);
+      if (press(0) && visible.length) toggleVehicle();
+      if (press(2)) get('btn-lobby-random').click();
+      if (press(9)) launch();
+      lastButtons = held;
     }
 
-    renderPresets();
-
+    function open(keys) {
+      if (keys?.length) selected = normalize(keys);
+      inspected = selected[0] || inspected;
+      slotIndex = category = 0;
+      search.value = '';
+      opened = true;
+      document.body.classList.add('lobby-open');
+      showPresets(false);
+      renderGrid();
+      renderDock();
+      preview.start();
+      if (typeof navigator !== 'undefined' && navigator.getGamepads && !padFrame) padFrame = requestAnimationFrame(readPad);
+    }
+    function close() {
+      // Closing at boot is also the autostart path into the running race.
+      launched = true;
+      if (!opened) return;
+      opened = false;
+      document.body.classList.remove('lobby-open');
+      preview.stop();
+      if (padFrame) cancelAnimationFrame(padFrame);
+      padFrame = null;
+    }
+    window.addEventListener('resize', () => {
+      if (opened) { fitName(); centerCard(false); }
+    });
+    if (document.fonts) document.fonts.addEventListener('loadingdone', fitName);
     return {
-      open: open,
-      close: close,
-      isOpen: function () { return isOpenFlag; },
-      getSelectedKeys: function () { return selectedKeys.slice(); },
-      setSelectedKeys: function (keys) {
-        selectedKeys = normalizeKeys(keys);
-        if (selectedKeys[0]) inspectedKey = selectedKeys[0];
-        syncSelectionUI();
-      },
-      inspectVehicle: inspectVehicle,
-      el: elLobby
+      open, close, isOpen: () => opened, getSelectedKeys: () => selected.slice(),
+      setSelectedKeys, inspectVehicle, el: lobby
     };
   }
-
   MRC.Lobby = { createLobby };
 })(window.MRC);

@@ -33,13 +33,15 @@
 
 ## Overview
 
-**Mini Racing** is a 3D WebGL demo built with Three.js r128. Search the English garage catalog, rotate a vehicle on the turntable, and select five vehicles for the starting grid. The AI handles driving. Use the broadcast cameras or jump along the circuit on the minimap. Open **Garage** during the race to change the lineup.
+**Mini Racing** is a 3D WebGL demo built with Three.js r128. Browse the garage, rotate the full-size 3D preview and pick five vehicles for the starting grid. The AI handles driving. Use the broadcast cameras or jump along the circuit on the minimap. Open **Garage** during the race to change the lineup.
 
 Every vehicle has its own GLB. The garage and the track load the same files and share a cache. The [standalone build](export/rc_drift_diorama.html) includes the renderer, all 56 vehicles and 12 scenery models for offline use.
 
 ---
 
 ## Screenshots
+
+![Vehicle select with the Formula Racer on the showroom floor and all five grid positions filled](assets/screenshots/showroom.jpg)
 
 | | |
 | :---: | :---: |
@@ -54,7 +56,7 @@ Every vehicle has its own GLB. The garage and the track load the same files and 
 
 | Area | Details |
 | :--- | :--- |
-| **Garage** | Search by name, filter six categories, spin the preview, or randomize a five-vehicle lineup. |
+| **Garage** | Browse the horizontal roster, filter six categories, rotate a model or shuffle a five-vehicle lineup. |
 | **Moving parts** | Watch the excavator boom, mixer drum, combine reel, sweeper brushes, radar dish and other mechanisms move during a race. |
 | **Rendering** | The engine batches static geometry, culls distant props and updates directional shadows on alternate frames. Frame rate depends on hardware, camera and lineup. |
 | **Effects** | Use `FX: FAST` for direct rendering or `FX: ULTRA` for bloom. The engine can switch back to the faster preset under load. |
@@ -64,7 +66,9 @@ Every vehicle has its own GLB. The garage and the track load the same files and 
 
 ## 56-Vehicle Special Roster
 
-Pick five vehicles in the garage. Each card shows a rendered preview, and the starting grid repeats the same image beside its position. Hover over a card or focus it with the keyboard to inspect the model in 3D. Drag on the turntable to see the other side.
+Browse the thumbnails along the bottom. Hover over a vehicle or use the arrows to inspect it. Drag the model to turn it. The starting grid at the top shows the five vehicles that will race.
+
+Click a vehicle to add it to a free spot or remove it from the grid. To swap a vehicle on a full grid, choose a starting position at the top, browse to its replacement and press **Replace P1** through **Replace P5**. **Presets** offers four themed lineups. **Shuffle** picks five different vehicles at random.
 
 Select a vehicle name below to open its GLB. **Speed** and **Drift** are the garage ratings out of 100. The live speedometer shows actual race speed in km/h.
 
@@ -191,19 +195,36 @@ Serve the repository root over HTTP so the browser can load individual models as
 python -m http.server 8080
 ```
 
-Open [the local demo](http://localhost:8080/index.html). The page uses a local renderer and system fonts. Opening `index.html` directly may cause the browser to block model requests.
+Open [the local demo](http://localhost:8080/index.html). The page loads the renderer and the Barlow typefaces locally. Opening `index.html` directly may cause the browser to block model requests.
 
 ### Run offline
 
-Download [rc_drift_diorama.html](export/rc_drift_diorama.html) and open it directly in a browser with WebGL and `DecompressionStream('gzip')` support. The file embeds 56 thumbnails, 30 application modules, both vendor scripts, styles and 68 individually compressed models. The browser decompresses models on demand.
+Download [rc_drift_diorama.html](export/rc_drift_diorama.html) and open it directly in a browser with WebGL and `DecompressionStream('gzip')` support. The file embeds 56 thumbnails, 30 application modules, both vendor scripts, styles, fonts and 68 individually compressed models. The browser decompresses models on demand.
 
 ---
 
 ## Viewer Controls
 
-This is a view-only autonomous 3D demo. Controls let you customize the 5-car roster, camera viewpoints, and visual presets.
+The cars drive themselves. Choose a lineup in the garage and direct the cameras during the race.
 
-* **Garage Lobby** — Filter/search the 56-vehicle catalog, inspect models in 3D, fill 5 lineup slots (or click Randomize), and press **Start Race**
+### Vehicle select
+
+| Action | Keyboard or mouse | Standard gamepad |
+| :--- | :--- | :--- |
+| Browse vehicles | Left / Right, scroll or hover | D-pad or left stick |
+| Change category | Q / E | Left / right shoulder |
+| Rotate preview | Drag the model | Right stick |
+| Inspect a grid position | 1–5 or click the position | — |
+| Add, remove or confirm a swap | Space or the action below the ratings | Bottom face button |
+| Shuffle the lineup | Shuffle | Left face button |
+| Find a vehicle | / or the search icon | — |
+| Start with five vehicles | Enter or Start Race | Start / Options |
+| Dismiss search or return to a running race | Escape | Right face button |
+
+On touchscreens, swipe the thumbnails and tap the action beneath the ratings. When a button has keyboard focus, Space or Enter activates that button. The garage pauses the track simulation until you start or resume the race.
+
+### Race cameras
+
 * **Left-Click Drag** — Orbit camera around the current target
 * **Right-Click Drag / `WASD`** — Move freely in `FREE` camera mode
 * **Click Minimap** — Jump camera immediately to any section of the circuit
@@ -285,6 +306,10 @@ node scripts/verify_performance_budget.js
 python scripts/compile_bundle.py
 ```
 
-The test checks thumbnail uniqueness and starting grid updates. It parses all 56 vehicle GLBs with the local Three.js loader and checks wheel placement, moving joints, preview isolation, caching and fleet swaps. It also measures the simulation with fallback assets. GPU performance needs a separate browser run. The bundle script checks JavaScript syntax and rebuilds the offline HTML and modular ZIP.
+The test checks thumbnail uniqueness, category navigation, search, slot swaps and the hidden race renderer. It parses all 56 vehicle GLBs with the local Three.js loader and checks wheel placement, moving joints, preview isolation, caching and fleet swaps. It also measures the simulation with fallback assets. GPU performance needs a separate browser run. The bundle script checks JavaScript syntax and rebuilds the offline HTML and modular ZIP.
 
 See the [architecture and validation guide](docs/ADVANCEMENT_GUIDE.md) for asset conventions and rendering targets.
+
+## Fonts
+
+The garage uses the Latin subsets of Barlow and Barlow Condensed from Fontsource. Both are distributed under the SIL Open Font License 1.1. See the [Barlow license](vendor/fonts/LICENSE-Barlow.txt) and [Barlow Condensed license](vendor/fonts/LICENSE-BarlowCondensed.txt).

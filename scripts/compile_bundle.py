@@ -42,10 +42,19 @@ def embedded_assets():
     return packed, thumbs
 
 
+def embedded_style(path):
+    def embed_font(match):
+        font = (ROOT / 'vendor' / 'fonts' / match[1]).read_bytes()
+        return 'url(data:font/woff2;base64,' + base64.b64encode(font).decode('ascii') + ')'
+
+    css = re.sub(r'url\(\.\./vendor/fonts/([A-Za-z0-9-]+\.woff2)\)', embed_font, read(path))
+    return '<style>\n' + css + '\n</style>'
+
+
 def compile_page():
     html = read("index.html")
     html = re.sub(r'<link rel="stylesheet" href="(css/[^"]+)" />',
-                  lambda match: "<style>\n"+read(match[1])+"\n</style>", html)
+                  lambda match: embedded_style(match[1]), html)
     assets, thumbs = embedded_assets()
     loader = """
     window.MRC = window.MRC || {};
@@ -60,7 +69,8 @@ def compile_page():
       };
     })(""" + json.dumps(assets, indent=2) + ");"
     scripts = re.findall(r'<script defer src="([^"]+)"></script>', html)
-    chunks = ["/*\n"+read("vendor/LICENSE-three.txt")+"*/", loader]
+    licenses = [ROOT / 'vendor/LICENSE-three.txt', *sorted((ROOT / 'vendor/fonts').glob('LICENSE-*.txt'))]
+    chunks = ["/*\n" + read(path) + "*/" for path in licenses] + [loader]
     for path in scripts:
         subprocess.run(["node", "--check", ROOT / path], check=True)
         chunks.append("// "+path+"\n"+read(path))

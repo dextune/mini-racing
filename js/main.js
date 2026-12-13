@@ -183,6 +183,12 @@
       MRC.MathPool.resetFrame();
 
       const dt = Math.min(clock.getDelta(), 0.05);
+      // The opaque garage owns the screen. Keep the clock current without
+      // running a hidden race and rendering a second scene underneath it.
+      if (lobby && lobby.isOpen()) {
+        if (audio.isOn()) audio.update(false, 0, false, 0);
+        return;
+      }
       postfx.updateStabilizer(dt);
 
       const sim = physics.step(dt, hud.isPlaying(), hud.speedMul());

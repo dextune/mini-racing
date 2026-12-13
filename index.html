@@ -59,99 +59,106 @@
 
   <div class="hint-pill" id="hint-pill">DRAG: ORBIT &middot; RIGHT-CLICK / WASD: MOVE &middot; MAP: JUMP</div>
 
-  <!-- AAA Vehicle Selection Garage Lobby Overlay -->
-  <section class="vehicle-lobby" id="vehicle-lobby" role="dialog" aria-modal="true" aria-label="Vehicle Selection Garage">
-    <div class="lobby-shell">
-      <div class="lobby-header">
-        <div class="lobby-header-top">
-          <div class="lobby-brand">
-            <h1 class="lobby-title">MINI RACING</h1>
-            <span class="lobby-subtitle" id="lobby-subtitle">GARAGE · 56 VEHICLES</span>
-          </div>
-          <div class="lobby-search-wrap">
-            <svg class="lobby-search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2" />
-              <path d="M13.8 13.8L18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            </svg>
-            <input type="search" id="lobby-search" class="lobby-search" aria-label="Search vehicles" placeholder="Search vehicles or categories" autocomplete="off" />
-          </div>
-        </div>
-        <div class="lobby-cats" id="lobby-cats" role="tablist" aria-label="Vehicle Categories"></div>
+  <section class="vehicle-lobby" id="vehicle-lobby" role="dialog" aria-modal="true" aria-label="Vehicle selection">
+    <div class="studio" aria-hidden="true">
+      <div class="bay-wall">
+        <div class="bay-number" id="bay-number"></div>
+        <div class="strip-light"></div>
       </div>
+      <div class="floor"></div>
+    </div>
+    <div class="inspector-stage">
+      <img id="preview-still" alt="" hidden />
+      <canvas id="lobby-preview-canvas" aria-label="Drag to rotate the vehicle"></canvas>
+    </div>
 
-      <div class="lobby-body">
-        <div class="lobby-grid-pane">
-          <div class="lobby-grid-meta">
-            <span id="lobby-grid-count" aria-live="polite">SHOWING <strong>56</strong> / 56 VEHICLES</span>
-            <span>Select 5 vehicles to race</span>
-          </div>
-          <div class="lobby-grid" id="lobby-grid"></div>
-        </div>
+    <header class="garage-head">
+      <h1 class="garage-brand">
+        <svg viewBox="0 0 76 36" aria-hidden="true"><path fill="currentColor" d="M0 35 17 1h13L13 35zm20 0L37 1h13L33 35zm20 0L57 1h18L58 35z"/></svg>
+        MINI RACING
+      </h1>
+      <span class="garage-title">Vehicle select</span>
+      <div class="lineup-title">Starting grid <strong id="lobby-counter"></strong></div>
+      <div class="lobby-slots" id="lobby-slots" role="group" aria-label="Starting grid"></div>
+    </header>
 
-        <aside class="lobby-inspector" id="lobby-inspector" aria-label="Vehicle Showcase and Specs">
-          <div class="inspector-stage">
-            <canvas id="lobby-preview-canvas" aria-label="Rotating vehicle preview" width="344" height="184"></canvas>
-            <div class="inspector-stage-overlay">
-              <span class="v-badge badge-special" id="inspect-badge">SPECIAL</span>
-              <span class="inspector-stage-slot" id="inspect-slot-tag">P1</span>
-            </div>
-            <div class="inspector-turntable-label">DRAG TO ROTATE · 360°</div>
-          </div>
-
-          <div class="inspector-head">
-            <div class="inspector-name-row">
-              <span class="inspector-swatch" id="inspect-swatch"></span>
-              <h2 class="inspector-name" id="inspect-name">—</h2>
-            </div>
-            <div class="inspector-subtitle" id="inspect-subtitle">—</div>
-            <p class="inspector-tagline" id="inspect-tagline">—</p>
-          </div>
-
-          <div class="inspector-stats">
-            <div class="stat-row">
-              <span class="stat-label">SPEED</span>
-              <div class="stat-track"><div class="stat-fill speed" id="stat-bar-speed"></div></div>
-              <span class="stat-val" id="stat-val-speed">0</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">DRIFT</span>
-              <div class="stat-track"><div class="stat-fill drift" id="stat-bar-drift"></div></div>
-              <span class="stat-val" id="stat-val-drift">0</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">WEIGHT</span>
-              <div class="stat-track"><div class="stat-fill weight" id="stat-bar-weight"></div></div>
-              <span class="stat-val" id="stat-val-weight">0</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">CHAOS</span>
-              <div class="stat-track"><div class="stat-fill chaos" id="stat-bar-chaos"></div></div>
-              <span class="stat-val" id="stat-val-chaos">0</span>
-            </div>
-          </div>
-
-          <button type="button" class="btn-inspect-toggle" id="btn-inspect-toggle">+ Add to grid</button>
-        </aside>
+    <aside class="lobby-inspector" id="lobby-inspector" aria-label="Vehicle specifications">
+      <div class="vehicle-class">
+        <span id="inspect-badge"></span>
+        <span id="inspect-subtitle"></span>
       </div>
+      <h2 id="inspect-name" aria-live="polite"></h2>
+      <p id="inspect-tagline"></p>
+      <div class="inspector-stats">
+        <div class="stat-row">
+          <span>SPEED</span>
+          <div class="stat-track"><div id="stat-bar-speed"></div></div>
+          <strong id="stat-val-speed"></strong>
+        </div>
+        <div class="stat-row">
+          <span>DRIFT</span>
+          <div class="stat-track"><div id="stat-bar-drift"></div></div>
+          <strong id="stat-val-drift"></strong>
+        </div>
+        <div class="stat-row">
+          <span>WEIGHT</span>
+          <div class="stat-track"><div id="stat-bar-weight"></div></div>
+          <strong id="stat-val-weight"></strong>
+        </div>
+        <div class="stat-row">
+          <span>CHAOS</span>
+          <div class="stat-track"><div id="stat-bar-chaos"></div></div>
+          <strong id="stat-val-chaos"></strong>
+        </div>
+      </div>
+      <button type="button" id="btn-inspect-toggle"></button>
+    </aside>
 
+    <div class="rotate-label" aria-hidden="true">
+      <svg viewBox="0 0 36 22"><path d="M13 17C-6 16 0 4 18 4S41 16 22 17M25 13l-4 4 4 4"/></svg>
+      <span>Drag to rotate</span>
+    </div>
+
+    <div class="garage-rail">
+      <div class="rail-nav">
+        <button type="button" id="prev-class" aria-label="Previous category"><kbd data-pad="L1">Q</kbd></button>
+        <div class="lobby-cats" id="lobby-cats" role="group" aria-label="Vehicle categories"></div>
+        <button type="button" id="next-class" aria-label="Next category"><kbd data-pad="R1">E</kbd></button>
+        <label class="lobby-search-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l7 7"/></svg>
+          <input type="search" id="lobby-search" placeholder="Search" aria-label="Search vehicles" autocomplete="off" />
+        </label>
+        <div id="lobby-grid-count" aria-live="polite"></div>
+      </div>
+      <div class="filmstrip">
+        <button type="button" id="prev-car" aria-label="Previous vehicle"><svg viewBox="0 0 16 30"><path d="M14 2 3 15l11 13"/></svg></button>
+        <div class="lobby-grid" id="lobby-grid" role="group" aria-label="Vehicles"></div>
+        <button type="button" id="next-car" aria-label="Next vehicle"><svg viewBox="0 0 16 30"><path d="m2 2 11 13L2 28"/></svg></button>
+      </div>
       <footer class="lobby-dock" id="lobby-dock">
-        <div class="dock-top-row">
-          <div class="dock-title-group">
-            <span class="dock-title">STARTING GRID</span>
-            <span class="dock-counter ready" id="lobby-counter">5 / 5 READY</span>
-          </div>
-          <div class="dock-presets" id="lobby-presets">
-            <button type="button" class="dock-util-btn" id="btn-lobby-random">Random 5</button>
-            <button type="button" class="dock-util-btn danger" id="btn-lobby-clear">Clear</button>
-          </div>
-        </div>
-        <div class="dock-bottom-row">
-          <div class="lobby-slots" id="lobby-slots"></div>
-          <button type="button" class="btn-start-race" id="btn-start-race">START RACE (5/5) ▶</button>
-        </div>
+        <div class="browse-hint"><kbd data-pad="D-PAD">← →</kbd> Browse</div>
+        <button type="button" id="btn-presets" aria-expanded="false" aria-controls="lobby-presets">
+          <svg viewBox="0 0 24 24"><path d="M2 7 12 2l10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
+          Presets
+        </button>
+        <div id="lobby-presets" role="group" aria-label="Lineup presets" hidden></div>
+        <button type="button" id="btn-lobby-random">
+          <svg viewBox="0 0 24 24"><path d="M2 6h3c6 0 7 12 14 12h3m-4-4 4 4-4 4M2 18h3c2 0 3-1 5-3m4-6c1-2 3-3 5-3h3m-4-4 4 4-4 4"/></svg>
+          Shuffle
+        </button>
+        <button type="button" id="btn-lobby-clear">
+          <svg viewBox="0 0 24 24"><path d="M5 5 19 19M5 19 19 5"/></svg>
+          Clear
+        </button>
+        <button type="button" id="btn-start-race">
+          <svg class="flag" viewBox="0 0 28 24" aria-hidden="true">
+            <path fill="currentColor" stroke="none" d="M1 24V0h2v24zM5 0h7v6H5zm14 0h7v6h-7zm-7 6h7v6h-7zm-7 6h7v6H5zm14 0h7v6h-7z"/>
+          </svg>
+          Start race <kbd data-pad="START">Enter</kbd>
+        </button>
       </footer>
     </div>
-    <div class="lobby-toast" id="lobby-toast" role="status" aria-live="polite"></div>
+    <div class="lobby-toast" id="lobby-toast" role="status"></div>
   </section>
 
   <!-- Three.js r128 runtime -->

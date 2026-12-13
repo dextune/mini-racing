@@ -593,6 +593,41 @@ if (checkThumbnail(slots.children[4]) !== checkThumbnail(replacement)) {
   throw new Error('Starting grid did not follow vehicle selection');
 }
 
+// The hidden track must not compete with the active showroom.
+stepFrame();
+if (sceneRenders !== 0) throw new Error('The track rendered behind the garage');
+const categories = els['lobby-cats'];
+const search = els['lobby-search'];
+const categorySizes = [56, 10, 10, 9, 10, 10, 7];
+if (categories.children.length !== categorySizes.length) throw new Error('Missing category');
+for (const count of categorySizes) {
+  if (grid.children.length !== count || !grid.querySelector('.inspected')) {
+    throw new Error('Unexpected category size or missing current vehicle');
+  }
+  els['next-class'].click();
+}
+search.value = 'formula';
+search.dispatchEvent({ type: 'input' });
+if (grid.children.length !== 1 || grid.children[0].getAttribute('data-key') !== 'formula_racer') {
+  throw new Error('Search did not isolate the Formula Racer');
+}
+const oldKeys = slots.children.map(slot => slot.getAttribute('data-key'));
+grid.children[0].click();
+if (slots.children[0].getAttribute('data-key') !== oldKeys[0]) {
+  throw new Error('Browsing a full grid should not replace a starter');
+}
+els['btn-inspect-toggle'].click();
+if (slots.children[0].getAttribute('data-key') !== 'formula_racer' ||
+    slots.children.slice(1).some((slot, i) => slot.getAttribute('data-key') !== oldKeys[i + 1])) {
+  throw new Error('Slot replacement changed the wrong starting position');
+}
+els['btn-lobby-clear'].click();
+if (!els['btn-start-race'].disabled) throw new Error('An empty lineup can start');
+els['btn-lobby-random'].click();
+if (els['btn-start-race'].disabled || new Set(slots.children.map(checkThumbnail)).size !== 5) {
+  throw new Error('Shuffle must fill all slots with different vehicles');
+}
+
 if (els['btn-fx'].textContent !== 'FX: FAST') {
   throw new Error('Expected startup FX mode to be FX: FAST, got ' + els['btn-fx'].textContent);
 }
