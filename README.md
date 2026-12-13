@@ -2,7 +2,7 @@
 
 # Mini Racing
 
-<img src="assets/brc.png" alt="Mini Racing" width="100%" />
+<a href="assets/brc.png"><img src="assets/brc.png" alt="Mini Racing’s 56 vehicles, with six on a coastal circuit and the other 50 shown by name below" width="100%" /></a>
 
 <p><sub>Choose five of 56 miniature vehicles and follow their autonomous race through six countryside sectors.</sub></p>
 
