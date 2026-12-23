@@ -313,3 +313,9 @@ See the [architecture and validation guide](docs/ADVANCEMENT_GUIDE.md) for asset
 ## Fonts
 
 The garage uses the Latin subsets of Barlow and Barlow Condensed from Fontsource. Both are distributed under the SIL Open Font License 1.1. See the [Barlow license](vendor/fonts/LICENSE-Barlow.txt) and [Barlow Condensed license](vendor/fonts/LICENSE-BarlowCondensed.txt).
+
+## License
+
+The project is available under the [MIT License](LICENSE), including for commercial use. Retain the copyright and license notice when distributing copies or substantial portions.
+
+Third-party components retain their own licenses: [Three.js](vendor/LICENSE-three.txt), [Barlow](vendor/fonts/LICENSE-Barlow.txt), and [Barlow Condensed](vendor/fonts/LICENSE-BarlowCondensed.txt).
